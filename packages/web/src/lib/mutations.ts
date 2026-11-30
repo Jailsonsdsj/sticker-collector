@@ -192,9 +192,9 @@ export function useUpdateTask() {
         old?.map((task) => {
           if (task.id !== id) return task;
           // `subtasks` is deliberately NOT merged optimistically. The patch
-          // carries titles; the cache holds rows with their own ids and done
-          // dates, and guessing which typed title became which existing row is
-          // the server's job. `onSettled` refetches and brings the real ones.
+          // carries titles and the ids of the steps that already exist; the
+          // server assigns new steps their ids and carries each tick over, and
+          // `onSettled` refetches and brings the real rows.
           const { subtasks: _replaced, ...rest } = patch;
           return { ...task, ...rest };
         }),

@@ -314,6 +314,9 @@ export function Epics() {
           openTask ? updateTask.mutateAsync({ id: openTask.task.id, patch }) : Promise.resolve()
         }
         onDelete={() => (openTask ? deleteTask.mutateAsync(openTask.task.id) : Promise.resolve())}
+        // Saved: back to the task, now showing the change. Every edit here is
+        // opened from a task's view, so there is always one to return to.
+        onSaved={() => openTask && setViewing(openTask.task)}
       />
 
       <DeleteEpicDialog

@@ -8,6 +8,7 @@ import {
   minutesToClock,
   type Priority,
   type RoutineSlot,
+  type SubtaskInput,
   type Task,
   type TaskType,
   type UpdateTask,
@@ -34,6 +35,12 @@ import { today } from "./timezone";
  */
 
 /** Numeric fields are strings so the input can be empty mid-typing. */
+/** One step row in the form. `id` is the stored step it edits, or null. */
+export interface SubtaskDraft {
+  id: string | null;
+  title: string;
+}
+
 export interface TaskFormState {
   title: string;
   description: string;
@@ -63,13 +70,15 @@ export interface TaskFormState {
    */
   section: TaskSection;
   /**
-   * The steps, as typed.
-   *
-   * A plain array of strings, blanks included: a row the user has opened but
-   * not filled is a state they pass through, and dropping it as they type would
+   * The steps, as typed, blanks included: a row the user has opened but not
+   * filled is a state they pass through, and dropping it as they type would
    * take the field away mid-keystroke. Blanks are trimmed away on the way out.
+   *
+   * Each row remembers the stored step it came from (`id`, null for a row
+   * added here). That is what lets an edit keep the ticks: the server carries
+   * a step's `doneOn` over by id, and a renamed step is still the same step.
    */
-  subtasks: string[];
+  subtasks: SubtaskDraft[];
   /** Refuse to close the task until every step is ticked. */
   blockUntilSteps: boolean;
   priority: Priority;
@@ -192,15 +201,20 @@ export function initialState(
  * are kept in the form's own state so the field does not vanish mid-keystroke,
  * and removed here, at the one place the state becomes a payload.
  */
-export function cleanSubtasks(state: TaskFormState): string[] {
-  return state.subtasks.map((title) => title.trim()).filter((title) => title !== "");
+export function cleanSubtasks(state: TaskFormState): SubtaskInput[] {
+  return state.subtasks
+    .map((step) => ({ id: step.id, title: step.title.trim() }))
+    .filter((step) => step.title !== "")
+    .map(({ id, title }) => (id ? { id, title } : title));
 }
 
 export function reduce(state: TaskFormState, action: TaskFormAction): TaskFormState {
   switch (action.kind) {
     case "subtask": {
       const subtasks = [...state.subtasks];
-      subtasks[action.index] = action.value;
+      const row = subtasks[action.index];
+      // Keeps the row's id: retyping a step's title is still that step.
+      subtasks[action.index] = { id: row?.id ?? null, title: action.value };
       return { ...state, subtasks };
     }
 
@@ -213,7 +227,10 @@ export function reduce(state: TaskFormState, action: TaskFormAction): TaskFormSt
       // belongs where the cursor was, not at the bottom of a list the user may
       // have scrolled away from. The button passes nothing and appends.
       const subtasks = [...state.subtasks];
-      subtasks.splice(action.after === undefined ? subtasks.length : action.after + 1, 0, "");
+      subtasks.splice(action.after === undefined ? subtasks.length : action.after + 1, 0, {
+        id: null,
+        title: "",
+      });
       return { ...state, subtasks };
     }
 
@@ -475,9 +492,9 @@ export function stateFromTask(task: Task): TaskFormState {
     // Editing: effort is whatever the task already says, and a slot must not
     // silently rewrite it.
     effortLocked: true,
-    // The titles only. Their ticks live on the server and are not the form's
-    // business — editing the list replaces it, which is what clears them.
-    subtasks: task.subtasks.map((step) => step.title),
+    // The titles, and the id of the step each one is. The ticks stay on the
+    // server; the id is how it knows which ones to keep.
+    subtasks: task.subtasks.map((step) => ({ id: step.id, title: step.title })),
     blockUntilSteps: task.blockUntilSteps,
     priority: task.priority,
     // An existing task's priority is the user's, whatever epic it moves to.
@@ -504,12 +521,17 @@ export function toPatch(state: TaskFormState, original: Task): UpdateTask | null
 
   set("title", state.title.trim(), original.title);
   set("description", state.description.trim() || null, original.description);
-  // Compared as a list, because order is part of what the author chose. Sending
-  // it unchanged would be harmless but not free: the server replaces the rows,
-  // which throws away every tick.
+  // Compared as a list, ids and titles both, because order is part of what the
+  // author chose. The server keeps every tick by id when it replaces the rows,
+  // so sending it is safe — but an unchanged list is still a write not to make.
   const steps = cleanSubtasks(state);
-  const before = original.subtasks.map((step) => step.title);
-  if (steps.length !== before.length || steps.some((title, i) => title !== before[i])) {
+  const before = original.subtasks;
+  const same = (step: SubtaskInput, i: number) => {
+    const was = before[i];
+    if (!was) return false;
+    return typeof step === "string" ? false : step.id === was.id && step.title === was.title;
+  };
+  if (steps.length !== before.length || !steps.every(same)) {
     patch.subtasks = steps;
   }
   set("blockUntilSteps", state.blockUntilSteps, original.blockUntilSteps);

@@ -55,7 +55,7 @@ export function SubtaskFields({ state, dispatch }: SubtaskFieldsProps) {
     // Enter, and swallowing it would eat the word being typed.
     if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
     event.preventDefault();
-    if (state.subtasks[index]?.trim() === "" || full) return;
+    if (state.subtasks[index]?.title.trim() === "" || full) return;
 
     dispatch({ kind: "addSubtask", after: index });
     setFocusRow(index + 1);
@@ -64,7 +64,7 @@ export function SubtaskFields({ state, dispatch }: SubtaskFieldsProps) {
   return (
     <Field label="Steps" hint="optional — Enter adds another">
       <div ref={list} className="flex flex-col gap-2">
-        {state.subtasks.map((title, index) => (
+        {state.subtasks.map((step, index) => (
           <div
             // The index IS the identity here: a step has no id until it is
             // saved, and two rows may legitimately hold the same text while
@@ -81,7 +81,7 @@ export function SubtaskFields({ state, dispatch }: SubtaskFieldsProps) {
               data-step={index}
               placeholder="What has to happen?"
               className="flex-1"
-              value={title}
+              value={step.title}
               onKeyDown={onKey(index)}
               onChange={(event) => dispatch({ kind: "subtask", index, value: event.target.value })}
             />

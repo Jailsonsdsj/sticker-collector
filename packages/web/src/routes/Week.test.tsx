@@ -257,6 +257,21 @@ describe("opening a block on the agenda", () => {
     );
   });
 
+  it("goes back to the task once the edit is saved, rather than to the week", async () => {
+    // Requested from the device: finishing an edit used to drop you on the
+    // grid, one tap away from checking what you had just changed.
+    const user = await openBlock();
+    await user.click(screen.getByRole("button", { name: "Edit" }));
+
+    await user.type(screen.getByDisplayValue("Stretch"), " more");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    // The task's own sheet again — its Edit button is what only the view has.
+    expect(await screen.findByRole("button", { name: "Edit" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+    expect(document.querySelectorAll("dialog[open]")).toHaveLength(1);
+  });
+
   it("hands over to the editor, one sheet at a time", async () => {
     const user = await openBlock();
 

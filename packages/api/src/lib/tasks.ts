@@ -3,6 +3,7 @@ import {
   DEFAULT_EFFORT_MINUTES,
   type RoutineSlot,
   type Subtask,
+  type SubtaskInput,
   type Task,
 } from "@sticker-collector/shared";
 import { and, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
@@ -270,14 +271,33 @@ export async function subtasksFor(
  * would have to reconcile. Ticks are **not** carried over — an edit replaces
  * the list, and a step whose text changed is a different step.
  */
-export function newSubtaskRows(taskId: string, titles: readonly string[]) {
-  return titles.map((title, position) => ({
-    id: crypto.randomUUID(),
-    taskId,
-    title,
-    position,
-    doneOn: null,
-  }));
+/**
+ * The rows a list of steps becomes.
+ *
+ * `existing` is the task's current steps, id → `doneOn`. A step sent with one
+ * of those ids keeps its id **and its tick**; anything else — a bare title, or
+ * an id this task does not own — is a new, unticked step. Each id is claimed
+ * once, so a list naming the same id twice cannot write two rows under one
+ * primary key.
+ */
+export function newSubtaskRows(
+  taskId: string,
+  items: readonly SubtaskInput[],
+  existing: ReadonlyMap<string, string | null> = new Map(),
+) {
+  const claimed = new Set<string>();
+  return items.map((item, position) => {
+    const { id, title } = typeof item === "string" ? { id: undefined, title: item } : item;
+    const kept = id !== undefined && existing.has(id) && !claimed.has(id);
+    if (kept) claimed.add(id);
+    return {
+      id: kept ? id : crypto.randomUUID(),
+      taskId,
+      title,
+      position,
+      doneOn: kept ? (existing.get(id) ?? null) : null,
+    };
+  });
 }
 
 /** Every routine's slots, keyed by task. Chunked: `IN (?, …)` counts against

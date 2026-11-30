@@ -732,3 +732,76 @@ describe("toPatch — moving a one-off between sections", () => {
     });
   });
 });
+
+describe("editing the steps keeps their ticks", () => {
+  // Reported from the device: editing a task's steps unticked the ones already
+  // done. The server keeps a tick by step id, so the form has to send it.
+  const task = {
+    ...({} as Task),
+    id: "t1",
+    type: "oneoff" as const,
+    title: "Repot the fern",
+    weekdays: 0,
+    effortMinutes: 30,
+    rewardCoins: 30,
+    priority: "medium" as const,
+    epicId: null,
+    description: null,
+    url: null,
+    startsOn: null,
+    endsOn: null,
+    dueAt: null,
+    pinnedOn: null,
+    startedAt: null,
+    slots: [],
+    subtasks: [
+      { id: "s1", title: "Buy soil", position: 0, doneOn: "2026-08-01" },
+      { id: "s2", title: "Repot", position: 1, doneOn: null },
+    ],
+    blockUntilSteps: false,
+    createdAt: "2026-07-01T00:00:00Z",
+    deletedAt: null,
+    lastCompletedOn: null,
+  } as Task;
+
+  it("opens each row on the step it is", () => {
+    expect(stateFromTask(task).subtasks).toEqual([
+      { id: "s1", title: "Buy soil" },
+      { id: "s2", title: "Repot" },
+    ]);
+  });
+
+  it("sends the existing steps with their ids and a new one as a bare title", () => {
+    const state = reduce(reduce(stateFromTask(task), { kind: "addSubtask" }), {
+      kind: "subtask",
+      index: 2,
+      value: "Water it",
+    });
+
+    expect(toPatch(state, task)?.subtasks).toEqual([
+      { id: "s1", title: "Buy soil" },
+      { id: "s2", title: "Repot" },
+      "Water it",
+    ]);
+  });
+
+  it("keeps a step's id through a rename, so its tick survives", () => {
+    const state = reduce(stateFromTask(task), { kind: "subtask", index: 0, value: "Buy peat" });
+
+    expect(toPatch(state, task)?.subtasks).toEqual([
+      { id: "s1", title: "Buy peat" },
+      { id: "s2", title: "Repot" },
+    ]);
+  });
+
+  it("does not send the steps at all when they did not change", () => {
+    expect(toPatch({ ...stateFromTask(task), title: "Repot both ferns" }, task)).not.toHaveProperty(
+      "subtasks",
+    );
+  });
+
+  it("notices a removed step", () => {
+    const state = reduce(stateFromTask(task), { kind: "removeSubtask", index: 0 });
+    expect(toPatch(state, task)?.subtasks).toEqual([{ id: "s2", title: "Repot" }]);
+  });
+});
