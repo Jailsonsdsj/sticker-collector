@@ -170,15 +170,26 @@ export const subtaskSchema = z.strictObject({
 });
 
 /**
- * A step on the way in.
+ * A step on the way in: a bare title for a new step, or `{ id, title }` for one
+ * that already exists.
  *
- * Titles only. Position is the array index — the author orders them by typing
- * them in that order, and a client sending its own numbering is a second
- * opinion the server would have to reconcile. `doneOn` is never accepted here
- * either: a step is ticked through its own endpoint, on the server's idea of
- * today.
+ * The id is how an edit keeps a step's tick. Replacing the list used to throw
+ * every tick away, because titles alone cannot say which typed row is which
+ * stored step — and guessing from the text would hand a tick to the wrong step
+ * the moment two share a title. With the id, a renamed or moved step keeps its
+ * tick, a new one starts unticked, and a removed one is gone. An id the task
+ * does not own is read as a new step, never as permission to touch another.
+ *
+ * Position is still the array index — the author orders them by typing them in
+ * that order. `doneOn` is never accepted here: a step is ticked through its own
+ * endpoint, on the server's idea of today.
  */
-export const subtaskInputSchema = z.array(subtaskTitleSchema).max(MAX_SUBTASKS);
+export const subtaskInputItemSchema = z.union([
+  subtaskTitleSchema,
+  z.strictObject({ id: idSchema, title: subtaskTitleSchema }),
+]);
+export type SubtaskInput = z.input<typeof subtaskInputItemSchema>;
+export const subtaskInputSchema = z.array(subtaskInputItemSchema).max(MAX_SUBTASKS);
 
 /**
  * Ticking one.

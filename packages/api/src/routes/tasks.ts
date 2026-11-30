@@ -161,10 +161,15 @@ taskRoutes.patch("/:id", async (c) => {
   // the only edit a checklist needs, and delete-then-insert in ONE batch keeps
   // a failure from leaving a task with no steps at all.
   //
-  // Ticks are NOT carried over. An edit rewrites the list, and matching an old
-  // tick onto a new title would be guessing which step the author meant.
+  // Ticks ARE carried over, by id rather than by title: a step the client sends
+  // back with its id keeps its `doneOn`, so editing the list never unticks the
+  // steps already done. Read before the batch, since D1 has no transaction to
+  // read inside of: a tick landing in the few ms between is lost. That is a
+  // second device ticking mid-save on a one-user app, and no money moves.
   if (parsed.data.subtasks) {
-    const rows = newSubtaskRows(id, parsed.data.subtasks);
+    const current = (await subtasksFor(database, [id])).get(id) ?? [];
+    const ticks = new Map(current.map((step) => [step.id, step.doneOn]));
+    const rows = newSubtaskRows(id, parsed.data.subtasks, ticks);
     await database.batch([
       database.delete(subtask).where(eq(subtask.taskId, id)),
       ...(rows.length > 0 ? [database.insert(subtask).values(rows)] : []),

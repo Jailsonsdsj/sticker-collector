@@ -41,6 +41,12 @@ export interface TaskFormProps {
   task?: Task | null;
   onUpdate?: (patch: UpdateTask) => Promise<unknown>;
   onDelete?: () => Promise<unknown>;
+  /**
+   * After a save succeeds, just before the sheet closes. A screen that opened
+   * the edit from a task's view uses it to go back to that view: having just
+   * changed a task, the next thing worth seeing is the task as it now is.
+   */
+  onSaved?: () => void;
   epics?: Epic[];
   /**
    * Every other routine's times, so a clash can be pointed out while it is
@@ -62,6 +68,7 @@ export function TaskForm({
   task,
   onUpdate,
   onDelete,
+  onSaved,
   epics = [],
   routines = [],
   defaultEpicId,
@@ -145,6 +152,7 @@ export function TaskForm({
         if (!payload) return;
         await onSubmit(payload);
       }
+      onSaved?.();
       onClose();
     } catch {
       // Stay open: everything typed is still here, and closing would lose it.

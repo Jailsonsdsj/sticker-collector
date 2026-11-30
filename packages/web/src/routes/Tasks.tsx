@@ -71,7 +71,12 @@ export function Tasks() {
   const createTask = useCreateTask();
   const [formOpen, setFormOpen] = useState(false);
   // The form seeds its state once on mount, so each open needs a fresh mount.
-  const [editing, setEditing] = useState<{ task: Task; nonce: number } | null>(null);
+  // `from` is the view the edit was opened from, so saving can go back to it.
+  const [editing, setEditing] = useState<{
+    task: Task;
+    nonce: number;
+    from?: { item: HomeItem; ref: CompletionRef };
+  } | null>(null);
   /**
    * The task being read.
    *
@@ -507,7 +512,7 @@ export function Tasks() {
               : undefined
           }
           onEdit={() => {
-            setEditing({ task: viewing.item.task, nonce: Date.now() });
+            setEditing({ task: viewing.item.task, nonce: Date.now(), from: viewing });
             setViewing(null);
           }}
           onDelete={() => {
@@ -537,6 +542,8 @@ export function Tasks() {
           editing ? updateTask.mutateAsync({ id: editing.task.id, patch }) : Promise.resolve()
         }
         onDelete={() => (editing ? deleteTask.mutateAsync(editing.task.id) : Promise.resolve())}
+        // Saved: back to the task, now showing the change.
+        onSaved={() => editing?.from && setViewing(editing.from)}
         epics={epics.data ?? []}
         routines={tasks.data ?? []}
       />

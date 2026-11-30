@@ -1005,3 +1005,41 @@ describe("an epic's type sets the starting priority", () => {
     expect(pressed("MED")).toBe("true");
   });
 });
+
+describe("after the edit", () => {
+  // Requested from the device: having changed a task, the next thing worth
+  // seeing is the task as it now is — so the screen is told when a save lands.
+  it("says the save landed, before it closes", async () => {
+    const onSaved = vi.fn();
+    const { onClose, user } = setupEdit(TASK, { onSaved });
+
+    await user.type(screen.getByLabelText(/title/i), "!");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(onSaved).toHaveBeenCalledOnce();
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(onSaved.mock.invocationCallOrder[0]).toBeLessThan(
+      onClose.mock.invocationCallOrder[0] ?? 0,
+    );
+  });
+
+  it("says nothing when the save fails", async () => {
+    const onSaved = vi.fn();
+    const { user } = setupEdit(TASK, { onSaved, onUpdate: vi.fn().mockRejectedValue(new Error()) });
+
+    await user.type(screen.getByLabelText(/title/i), "!");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(onSaved).not.toHaveBeenCalled();
+  });
+
+  it("says nothing on Cancel — nothing was saved", async () => {
+    const onSaved = vi.fn();
+    const { onClose, user } = setupEdit(TASK, { onSaved });
+
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+
+    expect(onClose).toHaveBeenCalled();
+    expect(onSaved).not.toHaveBeenCalled();
+  });
+});

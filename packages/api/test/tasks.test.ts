@@ -789,6 +789,107 @@ describe("editing the steps", () => {
     expect(stepsOf(await res.json())).toEqual([]);
   });
 
+  describe("keeping the ticks", () => {
+    // Reported from the device: editing the steps unticked every one already
+    // done. A step sent back with its id is the same step, and keeps its tick.
+    const tick = (taskId: string, stepId: string | undefined) =>
+      call("PATCH", `/api/tasks/${taskId}/subtasks/${stepId}`, { done: true });
+
+    const ticked = async () => {
+      const created = await createRoutine({ subtasks: ["One", "Two"] });
+      const steps = stepsOf(created);
+      await tick(created.id, steps[0]?.id);
+      return { id: created.id as string, steps };
+    };
+
+    it("keeps a ticked step ticked when another step is added", async () => {
+      const { id, steps } = await ticked();
+      const [one, two] = steps;
+
+      const res = await call("PATCH", `/api/tasks/${id}`, {
+        subtasks: [{ id: one?.id, title: "One" }, { id: two?.id, title: "Two" }, "Three"],
+      });
+
+      const after = stepsOf(await res.json());
+      expect(after.map((s) => s.title)).toEqual(["One", "Two", "Three"]);
+      expect(after[0]?.doneOn).toBe(todayIn("America/Sao_Paulo"));
+      expect(after[0]?.id).toBe(one?.id);
+      expect(after[1]?.doneOn).toBeNull();
+      expect(after[2]?.doneOn).toBeNull();
+    });
+
+    it("keeps the tick through a rename and a move — it is still that step", async () => {
+      const { id, steps } = await ticked();
+      const [one, two] = steps;
+
+      const res = await call("PATCH", `/api/tasks/${id}`, {
+        subtasks: [
+          { id: two?.id, title: "Two" },
+          { id: one?.id, title: "One, renamed" },
+        ],
+      });
+
+      const after = stepsOf(await res.json());
+      expect(after.map((s) => [s.title, s.doneOn !== null])).toEqual([
+        ["Two", false],
+        ["One, renamed", true],
+      ]);
+    });
+
+    it("drops a removed step, tick and all", async () => {
+      const { id, steps } = await ticked();
+
+      const res = await call("PATCH", `/api/tasks/${id}`, {
+        subtasks: [{ id: steps[1]?.id, title: "Two" }],
+      });
+
+      expect(stepsOf(await res.json()).map((s) => [s.title, s.doneOn])).toEqual([["Two", null]]);
+    });
+
+    it("reads a bare title as a new, unticked step, even one matching a ticked title", async () => {
+      // No guessing by text: without the id it is not the same step.
+      const { id } = await ticked();
+
+      const res = await call("PATCH", `/api/tasks/${id}`, { subtasks: ["One", "Two"] });
+
+      expect(stepsOf(await res.json()).every((s) => s.doneOn === null)).toBe(true);
+    });
+
+    it("treats another task's step id as a new step and leaves that task alone", async () => {
+      const other = await ticked();
+      const mine = await createRoutine({ subtasks: ["Mine"] });
+
+      const res = await call("PATCH", `/api/tasks/${mine.id}`, {
+        subtasks: [{ id: other.steps[0]?.id, title: "Borrowed" }],
+      });
+
+      const after = stepsOf(await res.json());
+      expect(after[0]?.id).not.toBe(other.steps[0]?.id);
+      expect(after[0]?.doneOn).toBeNull();
+      const theirs = await call("GET", "/api/tasks");
+      const list = (await theirs.json()) as { id: string; subtasks: Step[] }[];
+      expect(list.find((t) => t.id === other.id)?.subtasks[0]?.doneOn).not.toBeNull();
+    });
+
+    it("keeps one row per id when a list names the same step twice", async () => {
+      const { id, steps } = await ticked();
+
+      const res = await call("PATCH", `/api/tasks/${id}`, {
+        subtasks: [
+          { id: steps[0]?.id, title: "One" },
+          { id: steps[0]?.id, title: "One again" },
+        ],
+      });
+
+      expect(res.status).toBe(200);
+      const after = stepsOf(await res.json());
+      expect(after).toHaveLength(2);
+      expect(after[0]?.doneOn).not.toBeNull();
+      expect(after[1]?.doneOn).toBeNull();
+      expect(after[1]?.id).not.toBe(after[0]?.id);
+    });
+  });
+
   it("leaves them alone when the patch does not mention them", async () => {
     // A rename must not throw away a checklist — or the ticks on it.
     const created = await createRoutine({ subtasks: ["One", "Two"] });
