@@ -1,4 +1,5 @@
 import type { AlbumSummary, Puzzle } from "@sticker-collector/shared";
+import { EMPTY_VOCABULARY } from "@sticker-collector/shared";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
@@ -20,6 +21,7 @@ const puzzle = (over: Partial<Puzzle> = {}): Puzzle => ({
   rows: 2,
   cols: 3,
   hideLocked: false,
+  vocabulary: EMPTY_VOCABULARY,
   unlockedAt: null,
   completedAt: null,
   sealedAt: "2026-07-02T00:00:00Z",

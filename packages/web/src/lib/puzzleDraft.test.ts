@@ -4,24 +4,36 @@ import {
   type DraftAction,
   draftGrid,
   initialDraft,
+  isBatch,
   isPristine,
   isSealable,
   type PuzzleDraft,
   reduce,
   titleFromFileName,
-  toPayload,
+  toPayloads,
   totalCost,
   validate,
 } from "./puzzleDraft";
+import { EMPTY_DRAFT_VOCABULARY } from "./vocabularyDraft";
 
 const KEY = `img/${"a".repeat(64)}.jpg`;
+const PICTURE = {
+  imageKey: KEY,
+  width: 1536,
+  height: 1536,
+  title: "",
+  vocabulary: EMPTY_DRAFT_VOCABULARY,
+};
 
 const ready = (over: Partial<PuzzleDraft> = {}): PuzzleDraft => ({
   ...initialDraft,
   title: "The harbour",
-  imageKey: KEY,
+  pictures: [PICTURE],
   ...over,
 });
+
+/** The one payload a single-picture draft makes. */
+const toPayload = (draft: PuzzleDraft) => toPayloads(draft)?.[0] ?? null;
 
 const apply = (draft: PuzzleDraft, ...actions: DraftAction[]) => actions.reduce(reduce, draft);
 
@@ -31,7 +43,7 @@ describe("what the form refuses to seal", () => {
   });
 
   it("wants the picture, since there is nothing to cut up without it", () => {
-    expect(validate(ready({ imageKey: null }))).toMatch(/picture/i);
+    expect(validate(ready({ pictures: [] }))).toMatch(/picture/i);
   });
 
   it("refuses a price that is empty rather than reading it as free", () => {
@@ -84,7 +96,7 @@ describe("where the form starts", () => {
     // Every default has to be a *valid* value. One that fails validation would
     // put an error on a form the user has not touched yet.
     expect(validate(ready())).toBeNull();
-    expect(validate({ ...initialDraft, title: "x", imageKey: KEY })).toBeNull();
+    expect(validate({ ...initialDraft, title: "x", pictures: [PICTURE] })).toBeNull();
   });
 });
 
@@ -142,7 +154,7 @@ describe("the grid the form shows", () => {
 describe("the payload", () => {
   it("is null until the draft is ready, so a bad form cannot be sent", () => {
     expect(toPayload(ready({ title: "" }))).toBeNull();
-    expect(toPayload(ready({ imageKey: null }))).toBeNull();
+    expect(toPayloads(ready({ pictures: [] }))).toBeNull();
   });
 
   it("sends the count, not the grid — the server derives and stores that", () => {
@@ -238,5 +250,171 @@ describe("a title from the picture's file name", () => {
 
   it("leaves the title alone when the name is nothing but an extension", () => {
     expect(apply(initialDraft, pick(".jpg")).title).toBe("");
+  });
+});
+
+describe("several pictures at once", () => {
+  const key = (c: string) => `img/${c.repeat(64)}.jpg`;
+  const add = (c: string, fileName: string, width = 1536, height = 1536): DraftAction => ({
+    kind: "addImage",
+    value: key(c),
+    width,
+    height,
+    fileName,
+  });
+  const three = () =>
+    apply(initialDraft, add("a", "Harbour.jpg"), add("b", "Lagoa.png"), add("c", "Dunes.jpeg"));
+
+  it("makes one puzzle per picture, each named after its own file", () => {
+    const payloads = toPayloads(three());
+    expect(payloads?.map((p) => [p.title, p.imageKey])).toEqual([
+      ["Harbour", key("a")],
+      ["Lagoa", key("b")],
+      ["Dunes", key("c")],
+    ]);
+  });
+
+  it("gives every one of them the same cut, prices and description", () => {
+    const draft = apply(
+      three(),
+      { kind: "pieces", value: 48 },
+      { kind: "unlockPrice", value: "200" },
+      { kind: "piecePrice", value: "10" },
+      { kind: "randomPrice", value: "" },
+      { kind: "hideLocked", value: true },
+      { kind: "description", value: "Summer 2026" },
+    );
+    for (const payload of toPayloads(draft) ?? []) {
+      expect(payload).toMatchObject({
+        pieces: 48,
+        unlockPrice: 200,
+        piecePrice: 10,
+        randomPrice: null,
+        hideLocked: true,
+        description: "Summer 2026",
+      });
+    }
+  });
+
+  it("keeps each picture's own shape, since the server cuts by it", () => {
+    const draft = apply(
+      initialDraft,
+      add("a", "wide.jpg", 1536, 864),
+      add("b", "tall.jpg", 864, 1536),
+    );
+    expect(toPayloads(draft)?.map((p) => [p.imageWidth, p.imageHeight])).toEqual([
+      [1536, 864],
+      [864, 1536],
+    ]);
+    expect(draftGrid({ ...draft, pieces: 48 }, draft.pictures[0])).toEqual({ rows: 6, cols: 8 });
+    expect(draftGrid({ ...draft, pieces: 48 }, draft.pictures[1])).toEqual({ rows: 8, cols: 6 });
+  });
+
+  it("carries the first picture's title over when a second arrives, typed or not", () => {
+    const draft = apply(
+      initialDraft,
+      add("a", "Harbour.jpg"),
+      { kind: "title", value: "My harbour" },
+      add("b", "Lagoa.png"),
+    );
+    expect(isBatch(draft)).toBe(true);
+    expect(draft.pictures.map((p) => p.title)).toEqual(["My harbour", "Lagoa"]);
+  });
+
+  it("lets each title be edited, and refuses a batch with one left blank", () => {
+    const draft = apply(three(), { kind: "pictureTitle", imageKey: key("b"), value: " " });
+    expect(validate(draft)).toMatch(/every puzzle needs a title/i);
+    expect(toPayloads(draft)).toBeNull();
+
+    const renamed = apply(draft, {
+      kind: "pictureTitle",
+      imageKey: key("b"),
+      value: "Blue lagoon",
+    });
+    expect(toPayloads(renamed)?.[1]?.title).toBe("Blue lagoon");
+  });
+
+  it("ignores a picture picked twice rather than making it twice", () => {
+    const draft = apply(three(), add("b", "Lagoa copy.png"));
+    expect(draft.pictures).toHaveLength(3);
+  });
+
+  it("goes back to a single puzzle with that picture's title when one is left", () => {
+    const draft = apply(initialDraft, add("a", "Harbour.jpg"), add("b", "Lagoa.png"), {
+      kind: "removeImage",
+      imageKey: key("a"),
+    });
+    expect(isBatch(draft)).toBe(false);
+    expect(draft.title).toBe("Lagoa");
+    expect(toPayloads(draft)?.[0]).toMatchObject({ title: "Lagoa", imageKey: key("b") });
+  });
+
+  it("drops the puzzles already made, so a retry cannot make them twice", () => {
+    const draft = apply(three(), { kind: "created", count: 1 });
+    expect(draft.pictures.map((p) => p.imageKey)).toEqual([key("b"), key("c")]);
+    expect(apply(three(), { kind: "created", count: 2 }).title).toBe("Dunes");
+  });
+
+  it("is not pristine with pictures in it", () => {
+    expect(isPristine(three())).toBe(false);
+  });
+});
+
+describe("the vocabulary a puzzle carries", () => {
+  const key = (c: string) => `img/${c.repeat(64)}.jpg`;
+  const add = (c: string, fileName: string): DraftAction => ({
+    kind: "addImage",
+    value: key(c),
+    width: 1536,
+    height: 1536,
+    fileName,
+  });
+  const word = (w: string) => ({ ...EMPTY_DRAFT_VOCABULARY, word: w });
+
+  it("sends the form's word with a single puzzle", () => {
+    const draft = apply(ready(), { kind: "vocabulary", value: word("harbour") });
+    expect(toPayload(draft)?.vocabulary).toMatchObject({ language: "en", word: "harbour" });
+  });
+
+  it("sends an empty entry rather than none, so every field is explicit", () => {
+    expect(toPayload(ready())?.vocabulary).toMatchObject({ word: null, translation: null });
+  });
+
+  it("gives each picture of a batch its own word", () => {
+    const draft = apply(
+      initialDraft,
+      add("a", "Harbour.jpg"),
+      add("b", "Lagoa.png"),
+      { kind: "pictureVocabulary", imageKey: key("a"), value: word("harbour") },
+      { kind: "pictureVocabulary", imageKey: key("b"), value: word("lagoon") },
+    );
+    expect(toPayloads(draft)?.map((p) => p.vocabulary?.word)).toEqual(["harbour", "lagoon"]);
+  });
+
+  it("hands the form's word to the first picture when a second arrives", () => {
+    // The same hand-off the title makes: its own box is about to replace it.
+    const draft = apply(
+      initialDraft,
+      add("a", "Harbour.jpg"),
+      { kind: "vocabulary", value: word("harbour") },
+      add("b", "Lagoa.png"),
+    );
+    expect(draft.pictures.map((p) => p.vocabulary.word)).toEqual(["harbour", ""]);
+  });
+
+  it("takes the last picture's word back when a batch shrinks to one", () => {
+    const draft = apply(
+      initialDraft,
+      add("a", "Harbour.jpg"),
+      add("b", "Lagoa.png"),
+      { kind: "pictureVocabulary", imageKey: key("b"), value: word("lagoon") },
+      { kind: "removeImage", imageKey: key("a") },
+    );
+    expect(draft.vocabulary.word).toBe("lagoon");
+    expect(toPayload(draft)?.vocabulary?.word).toBe("lagoon");
+  });
+
+  it("counts a typed word as a change worth asking about before leaving", () => {
+    expect(isPristine(apply(initialDraft, { kind: "vocabulary", value: word("x") }))).toBe(false);
   });
 });

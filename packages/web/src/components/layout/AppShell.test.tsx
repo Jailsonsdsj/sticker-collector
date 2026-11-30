@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
@@ -12,6 +13,12 @@ import { APP_WIDTH } from "./appWidth";
 
 beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
+  // The vocabulary button asks for the puzzle list; with none finished it
+  // draws nothing, which is all these tests need from it.
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => new Response("[]", { status: 200 })),
+  );
 });
 
 function Boom(): React.ReactElement {
@@ -20,14 +27,16 @@ function Boom(): React.ReactElement {
 
 const shell = (path: string) =>
   render(
-    <MemoryRouter initialEntries={[path]}>
-      <Routes>
-        <Route element={<AppShell />}>
-          <Route path="/" element={<p>Home screen</p>} />
-          <Route path="/boom" element={<Boom />} />
-        </Route>
-      </Routes>
-    </MemoryRouter>,
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route element={<AppShell />}>
+            <Route path="/" element={<p>Home screen</p>} />
+            <Route path="/boom" element={<Boom />} />
+          </Route>
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
   );
 
 describe("a crashed screen", () => {

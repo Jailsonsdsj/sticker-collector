@@ -1,6 +1,6 @@
-import type { OwnedSticker } from "@sticker-collector/shared";
 import gsap from "gsap";
 import {
+  type ReactNode,
   type PointerEvent as ReactPointerEvent,
   useEffect,
   useLayoutEffect,
@@ -13,6 +13,26 @@ import { saveSticker } from "../lib/saveImage";
 import { cardFade, cardTilt, SWIPE_COMMIT_PX } from "../lib/swipe";
 import { Button, ImageTile, Sheet } from "./ui";
 
+/**
+ * One thing the viewer can show: an owned sticker, or a finished puzzle.
+ *
+ * An `OwnedSticker` is one as it stands — the extra fields are for a puzzle,
+ * which keeps the shape it was imported at (P9-07) and has a word to show
+ * beneath its title.
+ */
+export interface ViewerItem {
+  id: string;
+  imageKey: string;
+  title: string | null;
+  description: string | null;
+  /** Named in the header when there is no title: "rare sticker". */
+  tier?: string;
+  /** CSS aspect ratio for the card. Absent is the sticker's 5:7. */
+  aspectRatio?: string;
+  /** Rendered under the description, inside the same scrolling caption. */
+  caption?: ReactNode;
+}
+
 export interface StickerViewerProps {
   /**
    * The stickers this viewer can move through — **collected ones only**.
@@ -22,11 +42,14 @@ export interface StickerViewerProps {
    * only what is owned is what makes "swipe to the next one" mean the next one
    * you actually have, rather than skipping past holes.
    */
-  stickers: OwnedSticker[];
+  stickers: ViewerItem[];
   /** Index into `stickers`, or null when the viewer is closed. */
   index: number | null;
   onIndex: (index: number) => void;
   onClose: () => void;
+  /** The save-to-device button. A sticker is a thing you keep; a puzzle
+   *  carousel is somewhere you read. On by default. */
+  downloadable?: boolean;
 }
 
 /**
@@ -42,7 +65,13 @@ export interface StickerViewerProps {
  *  exit is the flourish, the drag is the feedback. */
 const CARD_FLY_DEG = 18;
 
-export function StickerViewer({ stickers, index, onIndex, onClose }: StickerViewerProps) {
+export function StickerViewer({
+  stickers,
+  index,
+  onIndex,
+  onClose,
+  downloadable = true,
+}: StickerViewerProps) {
   const drag = useRef<{ x: number; y: number; id: number } | null>(null);
   const frame = useRef<HTMLDivElement>(null);
   // Which way the last step went, so the new sticker enters from the side the
@@ -163,7 +192,7 @@ export function StickerViewer({ stickers, index, onIndex, onClose }: StickerView
 
   if (!current || index === null) return null;
 
-  const title = current.title ?? `${current.tier} sticker`;
+  const title = current.title ?? (current.tier ? `${current.tier} sticker` : "Untitled");
 
   return (
     <Sheet
@@ -171,19 +200,21 @@ export function StickerViewer({ stickers, index, onIndex, onClose }: StickerView
       onClose={onClose}
       title={title}
       leading={
-        <Button
-          variant="ghost"
-          tone="neutral"
-          size="sm"
-          disabled={saving}
-          // Icon only, so the name has to come from here — otherwise the
-          // button is announced as "button" and a keyboard or screen-reader
-          // user has no idea what it does.
-          aria-label="Save image to this device"
-          onClick={() => void save()}
-        >
-          <DownloadIcon />
-        </Button>
+        downloadable && (
+          <Button
+            variant="ghost"
+            tone="neutral"
+            size="sm"
+            disabled={saving}
+            // Icon only, so the name has to come from here — otherwise the
+            // button is announced as "button" and a keyboard or screen-reader
+            // user has no idea what it does.
+            aria-label="Save image to this device"
+            onClick={() => void save()}
+          >
+            <DownloadIcon />
+          </Button>
+        )
       }
       trailing={
         <Button variant="ghost" tone="neutral" size="sm" onClick={onClose}>
@@ -201,7 +232,7 @@ export function StickerViewer({ stickers, index, onIndex, onClose }: StickerView
           // the browser to keep its hands off *this* box — and nothing else —
           // hands the frames to the card and leaves the caption below it
           // scrolling normally.
-          style={{ aspectRatio: "var(--aspect-card)", touchAction: "none" }}
+          style={{ aspectRatio: current.aspectRatio ?? "var(--aspect-card)", touchAction: "none" }}
           className="mx-auto w-full max-w-sm shrink-0 overflow-hidden rounded-2xl border border-border select-none"
           onPointerDown={(event: ReactPointerEvent<HTMLDivElement>) => {
             if (event.pointerType === "mouse") return;
@@ -268,7 +299,7 @@ export function StickerViewer({ stickers, index, onIndex, onClose }: StickerView
         {/* Title and description in ONE scrolling block, not two. A long
             description with its own scrollbar beneath a fixed title reads as
             two panels; this reads as a caption that happens to be long. */}
-        {(current.title || current.description) && (
+        {(current.title || current.description || current.caption) && (
           <div className="mx-auto max-h-48 w-full max-w-sm shrink overflow-y-auto rounded-2xl border border-border bg-surface-1 p-4">
             {current.title && (
               <h3 className="font-display text-xl tracking-display text-ink uppercase italic">
@@ -280,6 +311,7 @@ export function StickerViewer({ stickers, index, onIndex, onClose }: StickerView
                 {current.description}
               </p>
             )}
+            {current.caption}
           </div>
         )}
 

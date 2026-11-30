@@ -1,4 +1,9 @@
-import { MAX_PIECES_PER_UNLOCK, pieceCount, puzzleSpend } from "@sticker-collector/shared";
+import {
+  isVocabularyEmpty,
+  MAX_PIECES_PER_UNLOCK,
+  pieceCount,
+  puzzleSpend,
+} from "@sticker-collector/shared";
 import { useEffect, useRef, useState } from "react";
 import { useParams } from "react-router";
 import { AppHeader } from "../components/layout";
@@ -6,6 +11,7 @@ import { PuzzleBoard } from "../components/PuzzleBoard";
 import { PuzzleInfoDialog } from "../components/PuzzleInfoDialog";
 import { Celebration } from "../components/reveal/Celebration";
 import { Button, Coin, ErrorState, ProgressBar, Skeleton } from "../components/ui";
+import { VocabularyCard } from "../components/VocabularyCard";
 import { usePullPiece, useUnlockPieces, useUnlockPuzzle } from "../lib/mutations";
 import { LANDING_FLOURISH_MS, playPieceLanding } from "../lib/placement";
 import { usePuzzle, useWallet } from "../lib/queries";
@@ -35,6 +41,7 @@ export function PuzzleView() {
   const [resetToken, setResetToken] = useState(0);
   const [failure, setFailure] = useState<string | null>(null);
   const [celebrating, setCelebrating] = useState(false);
+  const wordRef = useRef<HTMLDivElement>(null);
 
   /**
    * Fire on the TRANSITION into complete, never on arrival.
@@ -213,13 +220,25 @@ export function PuzzleView() {
         </div>
       </div>
 
+      {/* The word arrives with the last piece and not before: it is part of
+          what finishing pays. Under the picture rather than over it, and
+          padded past the fixed bar below so its last line is never covered. */}
+      {done && (
+        <div ref={wordRef} className="pt-4 pb-28">
+          <VocabularyCard vocabulary={board.vocabulary} />
+        </div>
+      )}
+
       {/*
         Progress and the buy row are ONE bar, stacked with nothing between them.
         They were a screen apart — the bar pinned to the bottom, the progress
         left behind at the end of the scrolling column — which read as two
         unrelated things saying different numbers about the same puzzle.
       */}
-      <div className="app-column fixed inset-x-0 bottom-[calc(var(--size-tabbar)+env(safe-area-inset-bottom))] z-20 border-border border-t bg-void/95">
+      <div
+        data-fab-floor
+        className="app-column fixed inset-x-0 bottom-[calc(var(--size-tabbar)+env(safe-area-inset-bottom))] z-20 border-border border-t bg-void/95"
+      >
         {/* The album's bar, same size and tones. The count moved *inside* it,
             where an album writes its percentage — pieces rather than percent,
             because that is the unit this screen is priced and bought in. */}
@@ -277,9 +296,23 @@ export function PuzzleView() {
           </button>
 
           {done ? (
-            <span className="mr-auto font-body text-sm text-lime">
-              Finished — the picture is whole.
-            </span>
+            <>
+              <span className="mr-auto font-body text-sm text-lime">
+                Finished — the picture is whole.
+              </span>
+              {/* The board fills the screen, so the word below it is out of
+                  sight; this is how anyone learns it is there. */}
+              {board.vocabulary && !isVocabularyEmpty(board.vocabulary) && (
+                <Button
+                  tone="cyan"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => wordRef.current?.scrollIntoView?.({ behavior: "smooth" })}
+                >
+                  See the word
+                </Button>
+              )}
+            </>
           ) : open ? (
             <>
               <span className="mr-auto flex items-center gap-1 font-body text-sm text-ink-secondary">

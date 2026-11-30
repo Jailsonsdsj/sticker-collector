@@ -1,19 +1,20 @@
-import { IMAGE_SIZES, PIECE_PRESETS, type PiecePreset, type Size } from "@sticker-collector/shared";
+import { PIECE_PRESETS, type PiecePreset } from "@sticker-collector/shared";
 import { useReducer, useRef, useState } from "react";
 import { useBlocker, useNavigate } from "react-router";
 import { DiscardDraftDialog } from "../components/DiscardDraftDialog";
 import { AppHeader } from "../components/layout";
+import { PuzzlePictures } from "../components/PuzzlePictures";
 import { Button, Chip, Coin, Field, Input, Textarea } from "../components/ui";
-import { ImagePicker } from "../components/wizard/ImagePicker";
-import { imageSrc } from "../lib/imageUpload";
+import { VocabularyFields } from "../components/VocabularyFields";
 import { useCreatePuzzle } from "../lib/mutations";
 import {
   draftGrid,
   initialDraft,
+  isBatch,
   isPristine,
   isSealable,
   reduce,
-  toPayload,
+  toPayloads,
   totalCost,
   validate,
 } from "../lib/puzzleDraft";
@@ -29,6 +30,12 @@ import {
  * refuses every change to the grid and the prices afterwards. The screen says
  * so before the button, because "there is no edit" is the kind of thing a
  * person should read before rather than discover after.
+ *
+ * **Several pictures make several puzzles**, one each, named after their files
+ * and sharing every other setting. They are created one request at a time with
+ * the existing endpoint; each one that lands leaves the draft at once, so a
+ * failure part-way keeps only the pictures still to make and a retry can never
+ * make the same puzzle twice.
  */
 export function PuzzleNew() {
   const navigate = useNavigate();
@@ -40,30 +47,46 @@ export function PuzzleNew() {
   // a re-render would arrive too late.
   const leaving = useRef(false);
 
+  const [creating, setCreating] = useState(false);
   const grid = draftGrid(draft);
   const problem = validate(draft);
-
-  const pick = (imageKey: string, size: Size, fileName: string) =>
-    dispatch({ kind: "image", value: imageKey, width: size.width, height: size.height, fileName });
+  const batch = isBatch(draft);
+  const count = draft.pictures.length;
 
   const blocker = useBlocker(() => !leaving.current && !isPristine(draft));
 
   async function seal() {
-    const payload = toPayload(draft);
-    if (!payload || create.isPending) return;
+    const payloads = toPayloads(draft);
+    if (!payloads || creating) return;
 
     setFailure(null);
+    setCreating(true);
+    let made = 0;
+    let lastId = "";
     try {
-      const made = await create.mutateAsync(payload);
-      leaving.current = true;
-      // Straight to the board. It is the thing they just made, and the first
-      // question after making one is what it looks like cut up.
-      void navigate(`/puzzles/${made.id}`);
+      for (const payload of payloads) {
+        lastId = (await create.mutateAsync(payload)).id;
+        made += 1;
+      }
     } catch {
-      // Stay put: the image is uploaded and the prices are typed, and closing
-      // would cost both.
-      setFailure("Could not create the puzzle. Try again.");
+      // Stay put: the images are uploaded and the prices are typed, and
+      // closing would cost both. Only what is still to make stays listed.
+      dispatch({ kind: "created", count: made });
+      setFailure(
+        made > 0
+          ? `Created ${made} of ${payloads.length}. The rest could not be created. Try again.`
+          : `Could not create the ${payloads.length > 1 ? "puzzles" : "puzzle"}. Try again.`,
+      );
+      return;
+    } finally {
+      setCreating(false);
     }
+
+    leaving.current = true;
+    // One puzzle: straight to its board, since the first question after making
+    // one is what it looks like cut up. A batch: back to the shelf, where all
+    // of them are.
+    void navigate(payloads.length === 1 ? `/puzzles/${lastId}` : "/albums");
   }
 
   return (
@@ -71,47 +94,45 @@ export function PuzzleNew() {
       <AppHeader title="New puzzle" />
 
       <div className="flex flex-col gap-5">
-        <Input
-          id="puzzle-title"
-          label="Title"
-          required
-          placeholder="What is the picture?"
-          value={draft.title}
-          onChange={(e) => dispatch({ kind: "title", value: e.target.value })}
-        />
+        {/* A batch names each puzzle beside its own picture instead. */}
+        {!batch && (
+          <Input
+            id="puzzle-title"
+            label="Title"
+            required
+            placeholder="What is the picture?"
+            value={draft.title}
+            onChange={(e) => dispatch({ kind: "title", value: e.target.value })}
+          />
+        )}
         <Textarea
           id="puzzle-description"
           label="Description"
+          hint={batch ? "shared by every puzzle" : undefined}
           rows={3}
           placeholder="Where it is from, why it matters…"
           value={draft.description}
           onChange={(e) => dispatch({ kind: "description", value: e.target.value })}
         />
 
-        {/* Not "square" any more. P9-07 stopped cropping the import, so the
-            hint was telling the author to bring a shape the form no longer
-            wants and no longer produces. */}
-        <Field label="Picture" hint="any shape — it is cut into a grid">
-          {draft.imageKey ? (
-            <div className="flex items-center gap-3">
-              {/* Full colour here. The grey cover is what the LIST shows for an
-                  unfinished puzzle; this is the author looking at their own
-                  picture before they seal it. */}
-              <img
-                src={imageSrc(draft.imageKey)}
-                alt="The picture, uncut"
-                width={IMAGE_SIZES.puzzle.width}
-                height={IMAGE_SIZES.puzzle.height}
-                className="size-24 rounded-xl object-cover"
-              />
-              <ImagePicker kind="puzzle" label="Replace" onPicked={pick} />
-            </div>
-          ) : (
-            <ImagePicker kind="puzzle" label="Choose a picture" onPicked={pick} />
-          )}
-        </Field>
+        {/* A batch gives each picture its own word, beside its own title. */}
+        {!batch && (
+          <Field label="Vocabulary" hint="optional — shown when the puzzle is complete">
+            <VocabularyFields
+              idPrefix="puzzle-vocab"
+              value={draft.vocabulary}
+              disabled={creating}
+              onChange={(value) => dispatch({ kind: "vocabulary", value })}
+            />
+          </Field>
+        )}
 
-        <Field label="Pieces" hint={`cut ${grid.rows} × ${grid.cols}`}>
+        <PuzzlePictures draft={draft} dispatch={dispatch} disabled={creating} />
+
+        <Field
+          label="Pieces"
+          hint={batch ? "each picture is cut to its own shape" : `cut ${grid.rows} × ${grid.cols}`}
+        >
           <div className="flex flex-wrap gap-2">
             {PIECE_PRESETS.map((count) => (
               <Chip
@@ -164,10 +185,10 @@ export function PuzzleNew() {
             is a fortnight of tasks. Worth knowing while the prices can still
             be changed. */}
         <p className="flex items-center gap-1 font-body text-sm text-ink-secondary">
-          Finishing it costs
+          {batch ? "Finishing each costs" : "Finishing it costs"}
           <Coin size="xs" />
           <span className="font-numeric font-bold text-coin">{totalCost(draft)}</span>
-          in all.
+          {batch ? `— ${totalCost(draft) * count} for all ${count}.` : "in all."}
         </p>
 
         <Field label="Locked pieces" hint="optional">
@@ -199,11 +220,11 @@ export function PuzzleNew() {
         <Button
           tone="lime"
           block
-          disabled={!isSealable(draft) || create.isPending}
-          loading={create.isPending}
+          disabled={!isSealable(draft) || creating}
+          loading={creating}
           onClick={seal}
         >
-          Create puzzle
+          {batch ? `Create ${count} puzzles` : "Create puzzle"}
         </Button>
       </div>
 

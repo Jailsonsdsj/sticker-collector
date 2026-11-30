@@ -711,3 +711,113 @@ describe("editing a puzzle", () => {
     expect((await patch(made.id, { title: "Back from the dead" })).status).toBe(404);
   });
 });
+
+describe("a puzzle's vocabulary", () => {
+  const patch = (id: string, payload: unknown) => call("PATCH", `/api/puzzles/${id}`, payload);
+  const readBack = async (id: string) =>
+    (await (await call("GET", `/api/puzzles/${id}`)).json()) as PuzzleDetail;
+
+  const harbour = {
+    language: "en" as const,
+    word: "harbour",
+    meaning: "A sheltered place on the coast where ships stay.",
+    example: "The boats rocked gently in the harbour.",
+    synonym: "port",
+    translation: "porto",
+  };
+
+  it("is stored on create and read back whole", async () => {
+    const made = await create({ vocabulary: harbour });
+
+    expect(made.vocabulary).toEqual(harbour);
+    expect((await readBack(made.id)).vocabulary).toEqual(harbour);
+  });
+
+  it("is empty, not missing, on a puzzle made without one", async () => {
+    // Every puzzle belongs in the carousel, with or without a word.
+    const made = await create();
+
+    expect(made.vocabulary).toEqual({
+      language: "en",
+      word: null,
+      meaning: null,
+      example: null,
+      synonym: null,
+      translation: null,
+    });
+  });
+
+  it("reads an emptied box as nothing, not as an empty string", async () => {
+    const made = await create({ vocabulary: { ...harbour, synonym: "   ", example: "" } });
+
+    expect(made.vocabulary).toMatchObject({ synonym: null, example: null });
+  });
+
+  it("drops the translation from a Portuguese word", async () => {
+    // The translation is into Portuguese, so a Portuguese word has none — and
+    // a stale one in the payload must not be stored.
+    const made = await create({
+      vocabulary: { language: "pt", word: "saudade", translation: "longing" },
+    });
+
+    expect(made.vocabulary).toMatchObject({ language: "pt", word: "saudade", translation: null });
+  });
+
+  it("refuses a language that is neither English nor Portuguese", async () => {
+    const res = await call(
+      "POST",
+      "/api/puzzles",
+      body({ vocabulary: { language: "fr" } as never }),
+    );
+    expect(res.status).toBe(400);
+  });
+
+  it("can be added to a puzzle that already exists", async () => {
+    const made = await create();
+
+    const res = await patch(made.id, { vocabulary: harbour });
+
+    expect(res.status).toBe(200);
+    expect((await readBack(made.id)).vocabulary).toEqual(harbour);
+  });
+
+  it("is replaced whole, so a language switch leaves no translation behind", async () => {
+    const made = await create({ vocabulary: harbour });
+
+    await patch(made.id, { vocabulary: { language: "pt", word: "porto" } });
+
+    expect((await readBack(made.id)).vocabulary).toEqual({
+      language: "pt",
+      word: "porto",
+      meaning: null,
+      example: null,
+      synonym: null,
+      translation: null,
+    });
+  });
+
+  it("is left alone by a patch that does not mention it", async () => {
+    const made = await create({ vocabulary: harbour });
+
+    await patch(made.id, { title: "Renamed" });
+
+    expect((await readBack(made.id)).vocabulary).toEqual(harbour);
+  });
+
+  it("stays editable on a sealed puzzle with pieces bought", async () => {
+    // `puzzle_frozen` guards the grid and the image. A word is neither, and
+    // the trigger must not be the thing standing between a finished puzzle and
+    // the word it was meant to teach.
+    const made = await create();
+    await env.DB.prepare(
+      "INSERT INTO puzzle_piece (id,puzzle_id,piece_index,acquired_at) VALUES (?,?,?,?)",
+    )
+      .bind(crypto.randomUUID(), made.id, 3, "2026-08-02T00:00:00Z")
+      .run();
+
+    const res = await patch(made.id, { vocabulary: harbour });
+
+    expect(res.status).toBe(200);
+    expect((await readBack(made.id)).vocabulary.word).toBe("harbour");
+  });
+});

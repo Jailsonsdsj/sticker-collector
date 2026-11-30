@@ -1,5 +1,6 @@
 import { AppIconPicker } from "../components/AppIconPicker";
 import { BackupPanel } from "../components/BackupPanel";
+import { CarouselOrderPicker } from "../components/CarouselOrderPicker";
 import { ErrorLogPanel } from "../components/ErrorLogPanel";
 import { AppHeader } from "../components/layout";
 import { SoundPicker } from "../components/SoundPicker";
@@ -22,6 +23,7 @@ export function Settings() {
       <TimeZonePanel />
       <AppIconPicker />
       <SoundPicker />
+      <CarouselOrderPicker />
       <BackupPanel />
       <ErrorLogPanel />
     </>

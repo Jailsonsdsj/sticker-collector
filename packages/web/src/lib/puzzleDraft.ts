@@ -4,6 +4,12 @@ import {
   PIECE_PRESETS,
   type PiecePreset,
 } from "@sticker-collector/shared";
+import {
+  type DraftVocabulary,
+  EMPTY_DRAFT_VOCABULARY,
+  isDraftVocabularyEmpty,
+  toVocabularyInput,
+} from "./vocabularyDraft";
 
 /**
  * The puzzle form, as state and rules rather than as a component.
@@ -19,19 +25,25 @@ import {
  * "empty" turns a half-typed price into a real one.
  */
 export interface PuzzleDraft {
-  title: string;
-  description: string;
-  /** Set once the bytes are stored. Null means no image yet. */
-  imageKey: string | null;
   /**
-   * The stored master's shape.
-   *
-   * Carried because a puzzle keeps the picture it was imported at rather than
-   * cropping it square, so nothing downstream can infer it — the grid follows
-   * it and the board lays it out.
+   * The title while there is at most one picture. With two or more, each
+   * picture carries its own and this one is not read.
    */
-  imageWidth: number;
-  imageHeight: number;
+  title: string;
+  /** Shared by every puzzle the draft makes. */
+  description: string;
+  /**
+   * The word, while there is at most one picture. Like `title`, a batch keeps
+   * one per picture instead and this one is not read.
+   */
+  vocabulary: DraftVocabulary;
+  /**
+   * Every picture picked, in order. One picture is one puzzle; several is a
+   * batch, each its own puzzle with the same cut and prices.
+   *
+   * Only stored images get here — the key arrives after the bytes are uploaded.
+   */
+  pictures: DraftPicture[];
   unlockPrice: string;
   piecePrice: string;
   /** One random locked piece. Empty means the author is not offering one. */
@@ -45,6 +57,28 @@ export interface PuzzleDraft {
    * ever overwriting one the author typed.
    */
   titleFromFile: string | null;
+}
+
+export interface DraftPicture {
+  imageKey: string;
+  /**
+   * The stored master's shape.
+   *
+   * Carried because a puzzle keeps the picture it was imported at rather than
+   * cropping it square, so nothing downstream can infer it — the grid follows
+   * it and the board lays it out.
+   */
+  width: number;
+  height: number;
+  /** This picture's own title, read only in a batch. Filled from the file name. */
+  title: string;
+  /** This picture's own word, read only in a batch. */
+  vocabulary: DraftVocabulary;
+}
+
+/** True once the draft makes more than one puzzle. */
+export function isBatch(draft: PuzzleDraft): boolean {
+  return draft.pictures.length > 1;
 }
 
 /**
@@ -71,9 +105,8 @@ export const DEFAULT_PIECES: PiecePreset = 144;
 export const initialDraft: PuzzleDraft = {
   title: "",
   description: "",
-  imageKey: null,
-  imageWidth: 0,
-  imageHeight: 0,
+  vocabulary: EMPTY_DRAFT_VOCABULARY,
+  pictures: [],
   unlockPrice: "500",
   piecePrice: "50",
   randomPrice: "30",
@@ -90,7 +123,16 @@ export function titleFromFileName(fileName: string): string {
 export type DraftAction =
   | { kind: "title"; value: string }
   | { kind: "description"; value: string }
+  /** A single picture, replacing whatever is there. */
   | { kind: "image"; value: string; width: number; height: number; fileName?: string }
+  /** One more picture. Two or more and the draft is a batch. */
+  | { kind: "addImage"; value: string; width: number; height: number; fileName?: string }
+  | { kind: "removeImage"; imageKey: string }
+  | { kind: "pictureTitle"; imageKey: string; value: string }
+  | { kind: "vocabulary"; value: DraftVocabulary }
+  | { kind: "pictureVocabulary"; imageKey: string; value: DraftVocabulary }
+  /** The first `count` pictures became puzzles and leave the draft. */
+  | { kind: "created"; count: number }
   | { kind: "unlockPrice"; value: string }
   | { kind: "piecePrice"; value: string }
   | { kind: "randomPrice"; value: string }
@@ -103,19 +145,48 @@ export function reduce(state: PuzzleDraft, action: DraftAction): PuzzleDraft {
       return { ...state, title: action.value };
     case "description":
       return { ...state, description: action.value };
-    case "image": {
-      const next = {
-        ...state,
-        imageKey: action.value,
-        imageWidth: action.width,
-        imageHeight: action.height,
-      };
-      const fromFile = action.fileName ? titleFromFileName(action.fileName) : "";
-      // Filled only over nothing, or over what the previous file filled in.
-      const untouched = state.title.trim() === "" || state.title === state.titleFromFile;
-      if (!fromFile || !untouched) return next;
-      return { ...next, title: fromFile, titleFromFile: fromFile };
+    case "image":
+      return withTitleFrom({ ...state, pictures: [picture(action)] }, state, action.fileName);
+    case "addImage": {
+      // The same bytes twice is the same puzzle twice — almost certainly a
+      // double pick rather than a wish, and the list is keyed by the image.
+      if (state.pictures.some((p) => p.imageKey === action.value)) return state;
+      if (state.pictures.length === 0) {
+        return withTitleFrom({ ...state, pictures: [picture(action)] }, state, action.fileName);
+      }
+      // Going from one to two: the first picture takes the title shown for it
+      // until now, typed or filled, since its own field is about to replace it.
+      // The word goes with it, for the same reason.
+      const pictures = state.pictures.map((p) =>
+        state.pictures.length === 1
+          ? { ...p, title: state.title, vocabulary: state.vocabulary }
+          : p,
+      );
+      return { ...state, pictures: [...pictures, picture(action)] };
     }
+    case "removeImage":
+      return single(
+        state,
+        state.pictures.filter((p) => p.imageKey !== action.imageKey),
+      );
+    case "pictureTitle":
+      return {
+        ...state,
+        pictures: state.pictures.map((p) =>
+          p.imageKey === action.imageKey ? { ...p, title: action.value } : p,
+        ),
+      };
+    case "vocabulary":
+      return { ...state, vocabulary: action.value };
+    case "pictureVocabulary":
+      return {
+        ...state,
+        pictures: state.pictures.map((p) =>
+          p.imageKey === action.imageKey ? { ...p, vocabulary: action.value } : p,
+        ),
+      };
+    case "created":
+      return single(state, state.pictures.slice(action.count));
     case "unlockPrice":
       return { ...state, unlockPrice: action.value };
     case "piecePrice":
@@ -129,12 +200,52 @@ export function reduce(state: PuzzleDraft, action: DraftAction): PuzzleDraft {
   }
 }
 
+function picture(action: {
+  value: string;
+  width: number;
+  height: number;
+  fileName?: string;
+}): DraftPicture {
+  return {
+    imageKey: action.value,
+    width: action.width,
+    height: action.height,
+    title: action.fileName ? titleFromFileName(action.fileName) : "",
+    vocabulary: EMPTY_DRAFT_VOCABULARY,
+  };
+}
+
+/** Fills the title from a file name — only over nothing, or over what the
+ *  previous file filled in, never over a title the author typed. */
+function withTitleFrom(next: PuzzleDraft, prev: PuzzleDraft, fileName?: string): PuzzleDraft {
+  const fromFile = fileName ? titleFromFileName(fileName) : "";
+  const untouched = prev.title.trim() === "" || prev.title === prev.titleFromFile;
+  if (!fromFile || !untouched) return next;
+  return { ...next, title: fromFile, titleFromFile: fromFile };
+}
+
+/** Back down to one picture, its own title becomes the form's title again. */
+function single(state: PuzzleDraft, pictures: DraftPicture[]): PuzzleDraft {
+  const [only] = pictures;
+  if (state.pictures.length > 1 && pictures.length === 1 && only) {
+    return {
+      ...state,
+      pictures,
+      title: only.title,
+      titleFromFile: only.title,
+      vocabulary: only.vocabulary,
+    };
+  }
+  return { ...state, pictures };
+}
+
 /** Nothing typed and nothing picked — safe to leave without asking. */
 export function isPristine(draft: PuzzleDraft): boolean {
   return (
     draft.title.trim() === "" &&
     draft.description.trim() === "" &&
-    draft.imageKey === null &&
+    draft.pictures.length === 0 &&
+    isDraftVocabularyEmpty(draft.vocabulary) &&
     draft.unlockPrice === initialDraft.unlockPrice &&
     draft.piecePrice === initialDraft.piecePrice &&
     draft.randomPrice === initialDraft.randomPrice &&
@@ -157,8 +268,12 @@ function coins(value: string): number | null {
  * fault at once is a wall of red on a form the user has barely started.
  */
 export function validate(draft: PuzzleDraft): string | null {
-  if (draft.title.trim() === "") return "A title is required.";
-  if (!draft.imageKey) return "Pick the picture to cut up.";
+  if (isBatch(draft)) {
+    if (draft.pictures.some((p) => p.title.trim() === "")) return "Every puzzle needs a title.";
+  } else {
+    if (draft.title.trim() === "") return "A title is required.";
+    if (draft.pictures.length === 0) return "Pick the picture to cut up.";
+  }
   if (coins(draft.unlockPrice) === null) {
     return "The unlock price must be a whole number of coins.";
   }
@@ -197,24 +312,30 @@ export function totalCost(draft: PuzzleDraft): number {
  * not 8×6. Before a picture is picked there is no shape to follow, so it falls
  * back to the balanced pair.
  */
-export function draftGrid(draft: PuzzleDraft) {
-  return gridFor(draft.pieces, { width: draft.imageWidth, height: draft.imageHeight });
+export function draftGrid(draft: PuzzleDraft, picture = draft.pictures[0]) {
+  return gridFor(draft.pieces, { width: picture?.width ?? 0, height: picture?.height ?? 0 });
 }
 
-/** The create payload, or null when the draft is not ready. */
-export function toPayload(draft: PuzzleDraft): CreatePuzzleInput | null {
-  if (!isSealable(draft) || !draft.imageKey) return null;
+/**
+ * One create payload per picture, in order, or null when the draft is not
+ * ready. The cut, the prices and the description are the same for all of them;
+ * only the picture and the title differ.
+ */
+export function toPayloads(draft: PuzzleDraft): CreatePuzzleInput[] | null {
+  if (!isSealable(draft)) return null;
+  const batch = isBatch(draft);
 
-  return {
-    title: draft.title.trim(),
+  return draft.pictures.map((p) => ({
+    title: (batch ? p.title : draft.title).trim(),
     description: draft.description.trim() || null,
-    imageKey: draft.imageKey,
-    imageWidth: draft.imageWidth,
-    imageHeight: draft.imageHeight,
+    imageKey: p.imageKey,
+    imageWidth: p.width,
+    imageHeight: p.height,
     unlockPrice: coins(draft.unlockPrice) ?? 0,
     piecePrice: coins(draft.piecePrice) ?? 0,
     randomPrice: draft.randomPrice.trim() === "" ? null : (coins(draft.randomPrice) ?? null),
     pieces: draft.pieces,
     hideLocked: draft.hideLocked,
-  };
+    vocabulary: toVocabularyInput(batch ? p.vocabulary : draft.vocabulary),
+  }));
 }

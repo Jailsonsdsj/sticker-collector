@@ -1,4 +1,8 @@
-import { MAX_PIECES_PER_UNLOCK, type PuzzleDetail } from "@sticker-collector/shared";
+import {
+  EMPTY_VOCABULARY,
+  MAX_PIECES_PER_UNLOCK,
+  type PuzzleDetail,
+} from "@sticker-collector/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -30,6 +34,7 @@ const puzzle = (over: Partial<PuzzleDetail> = {}): PuzzleDetail => ({
   rows: 2,
   cols: 3,
   hideLocked: false,
+  vocabulary: EMPTY_VOCABULARY,
   unlockedAt: "2026-08-01T00:00:00Z",
   completedAt: null,
   sealedAt: "2026-08-01T00:00:00Z",
@@ -628,5 +633,35 @@ describe("finishing the picture", () => {
 
     expect(congratulations()).not.toBeInTheDocument();
     expect(screen.getByTestId("puzzle-canvas")).toBeInTheDocument();
+  });
+});
+
+describe("the word it teaches", () => {
+  const vocabulary = { ...EMPTY_VOCABULARY, word: "harbour", meaning: "A sheltered place." };
+
+  it("is kept back until the last piece is in", async () => {
+    // It is part of what finishing pays; showing it early spends the reward.
+    open(puzzle({ vocabulary, ownedPieces: [0] }));
+    await tiles();
+
+    expect(screen.queryByText("harbour")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "See the word" })).not.toBeInTheDocument();
+  });
+
+  it("appears under the finished picture, with a way to reach it", async () => {
+    open(
+      puzzle({ vocabulary, completedAt: "2026-08-02T00:00:00Z", ownedPieces: [0, 1, 2, 3, 4, 5] }),
+    );
+
+    expect(await screen.findByRole("heading", { name: "harbour" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "See the word" })).toBeInTheDocument();
+  });
+
+  it("offers nothing to see on a finished puzzle that has no word", async () => {
+    open(puzzle({ completedAt: "2026-08-02T00:00:00Z", ownedPieces: [0, 1, 2, 3, 4, 5] }));
+    await screen.findByText(/finished/i);
+
+    expect(screen.queryByRole("button", { name: "See the word" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Vocabulary" })).not.toBeInTheDocument();
   });
 });

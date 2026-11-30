@@ -12,25 +12,50 @@ import { PuzzleNew } from "./PuzzleNew";
  * same contract with the untestable half removed — and the picker has its own
  * tests for the half that is missing here.
  */
-vi.mock("../components/wizard/ImagePicker", () => ({
-  ImagePicker: ({
-    label,
-    onPicked,
-  }: {
-    label: string;
-    onPicked: (key: string, size: { width: number; height: number }, fileName: string) => void;
-  }) => (
-    // A wide picture, because a puzzle now keeps the shape it arrived in.
-    <button
-      type="button"
-      onClick={() =>
-        onPicked(`img/${"a".repeat(64)}.jpg`, { width: 1536, height: 864 }, "Lagoa at dusk.jpeg")
-      }
-    >
-      {label}
-    </button>
-  ),
-}));
+/** What the next press of a picker selects: one file, or a batch. */
+let files: { key: string; name: string }[];
+
+/**
+ * Stateful, like the real picker: the selection is held in the picker's own
+ * state and handed over **one image per step**, so the form re-renders between
+ * them. A mock that delivered every file in one synchronous loop is how a
+ * picker unmounted by the first image's re-render — losing the rest of the
+ * selection — once passed every test here.
+ */
+vi.mock("../components/wizard/ImagePicker", async () => {
+  const { useState } = await import("react");
+  return {
+    ImagePicker: ({
+      label,
+      onPicked,
+    }: {
+      label: string;
+      onPicked: (key: string, size: { width: number; height: number }, fileName: string) => void;
+    }) => {
+      const [queue, setQueue] = useState<typeof files>([]);
+      // A wide picture, because a puzzle now keeps the shape it arrived in.
+      const deliver = (rest: typeof files) => {
+        const [first, ...later] = rest;
+        if (first) onPicked(first.key, { width: 1536, height: 864 }, first.name);
+        setQueue(later);
+      };
+      return (
+        <>
+          <button type="button" onClick={() => deliver(files)}>
+            {label}
+          </button>
+          {queue.length > 0 && (
+            <button type="button" onClick={() => deliver(queue)}>
+              Next picture
+            </button>
+          )}
+        </>
+      );
+    },
+  };
+});
+
+const key = (c: string) => `img/${c.repeat(64)}.jpg`;
 
 /**
  * The screen, not the rules — those are `lib/puzzleDraft.ts`, tested without a
@@ -50,6 +75,7 @@ function wrapper({ children }: { children: ReactNode }) {
     [
       { path: "/puzzles/new", element: children },
       { path: "/puzzles/:id", element: <p>the board</p> },
+      { path: "/albums", element: <p>the shelf</p> },
     ],
     { initialEntries: ["/puzzles/new"] },
   );
@@ -61,6 +87,7 @@ function wrapper({ children }: { children: ReactNode }) {
 }
 
 beforeEach(() => {
+  files = [{ key: key("a"), name: "Lagoa at dusk.jpeg" }];
   queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
@@ -75,10 +102,11 @@ afterEach(() => vi.unstubAllGlobals());
 
 const open = () => render(<PuzzleNew />, { wrapper });
 const seal = () => screen.getByRole("button", { name: "Create puzzle" });
-const posted = () => {
-  const call = fetchMock.mock.calls.find(([, init]) => init?.method === "POST");
-  return call ? JSON.parse(call[1].body as string) : null;
-};
+const allPosted = () =>
+  fetchMock.mock.calls
+    .filter(([, init]) => init?.method === "POST")
+    .map(([, init]) => JSON.parse(init.body as string));
+const posted = () => allPosted()[0] ?? null;
 
 describe("before it can be made", () => {
   it("will not seal an empty form", () => {
@@ -145,14 +173,14 @@ describe("the choices it puts in front of you", () => {
 describe("making it", () => {
   const fill = async (user: ReturnType<typeof userEvent.setup>) => {
     await user.type(screen.getByLabelText(/title/i), "The harbour");
-    await user.click(screen.getByRole("button", { name: "Choose a picture" }));
+    await user.click(screen.getByRole("button", { name: "Choose pictures" }));
   };
 
   it("names the puzzle after the picture's file when no title is typed", async () => {
     const user = userEvent.setup();
     open();
 
-    await user.click(screen.getByRole("button", { name: "Choose a picture" }));
+    await user.click(screen.getByRole("button", { name: "Choose pictures" }));
 
     expect(screen.getByLabelText(/title/i)).toHaveValue("Lagoa at dusk");
   });
@@ -243,5 +271,125 @@ describe("making it", () => {
 
     expect(await screen.findByText(/could not create/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/title/i)).toHaveValue("The harbour");
+  });
+});
+
+describe("making several at once", () => {
+  const pickThree = async (user: ReturnType<typeof userEvent.setup>) => {
+    files = [
+      { key: key("a"), name: "Harbour.jpg" },
+      { key: key("b"), name: "Lagoa.png" },
+      { key: key("c"), name: "Dunes.jpeg" },
+    ];
+    await user.click(screen.getByRole("button", { name: "Choose pictures" }));
+    // Positioned one at a time, as the real sheet does.
+    await user.click(await screen.findByRole("button", { name: "Next picture" }));
+    await user.click(await screen.findByRole("button", { name: "Next picture" }));
+  };
+
+  it("lists each picture with a title taken from its file", async () => {
+    const user = userEvent.setup();
+    open();
+    await pickThree(user);
+
+    expect(screen.getByLabelText(/title 1/i)).toHaveValue("Harbour");
+    expect(screen.getByLabelText(/title 2/i)).toHaveValue("Lagoa");
+    expect(screen.getByLabelText(/title 3/i)).toHaveValue("Dunes");
+    // The single Title field cannot name three puzzles, so it is gone.
+    expect(screen.queryByLabelText(/^title$/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Create 3 puzzles" })).toBeEnabled();
+  });
+
+  it("makes one puzzle per picture with the same settings, then shows the shelf", async () => {
+    const user = userEvent.setup();
+    open();
+    await pickThree(user);
+    await user.click(screen.getByRole("button", { name: "48" }));
+    await user.clear(screen.getByLabelText(/piece price/i));
+    await user.type(screen.getByLabelText(/piece price/i), "10");
+
+    await user.click(screen.getByRole("button", { name: "Create 3 puzzles" }));
+
+    expect(await screen.findByText("the shelf")).toBeInTheDocument();
+    const sent = allPosted();
+    expect(sent.map((p) => p.title)).toEqual(["Harbour", "Lagoa", "Dunes"]);
+    for (const payload of sent) {
+      expect(payload).toMatchObject({ pieces: 48, piecePrice: 10, unlockPrice: 500 });
+    }
+  });
+
+  it("totals one puzzle and the whole batch", async () => {
+    const user = userEvent.setup();
+    open();
+    await pickThree(user);
+    await user.click(screen.getByRole("button", { name: "12" }));
+
+    // 500 + 12 × 50 each, three of them.
+    expect(screen.getByText("1100")).toBeInTheDocument();
+    expect(screen.getByText(/3300 for all 3/)).toBeInTheDocument();
+  });
+
+  it("can drop a picture from the batch", async () => {
+    const user = userEvent.setup();
+    open();
+    await pickThree(user);
+
+    await user.click(screen.getByRole("button", { name: "Remove Lagoa" }));
+
+    expect(screen.getByRole("button", { name: "Create 2 puzzles" })).toBeInTheDocument();
+  });
+
+  it("keeps only the ones still to make when a save fails part-way", async () => {
+    let calls = 0;
+    fetchMock.mockImplementation(async (_url: string, init?: RequestInit) => {
+      if ((init?.method ?? "GET") !== "POST") return json({});
+      calls += 1;
+      return calls === 2 ? json({ error: "nope" }, 500) : json({ id: `p${calls}` }, 201);
+    });
+    const user = userEvent.setup();
+    open();
+    await pickThree(user);
+
+    await user.click(screen.getByRole("button", { name: "Create 3 puzzles" }));
+
+    expect(await screen.findByText(/created 1 of 3/i)).toBeInTheDocument();
+    // Harbour is made; Lagoa and Dunes are still listed for the retry.
+    expect(screen.getByLabelText(/title 1/i)).toHaveValue("Lagoa");
+    expect(screen.getByRole("button", { name: "Create 2 puzzles" })).toBeEnabled();
+  });
+});
+
+describe("the vocabulary", () => {
+  it("sends the word typed for a single puzzle", async () => {
+    const user = userEvent.setup();
+    open();
+    await user.click(screen.getByRole("button", { name: "Choose pictures" }));
+    await user.type(screen.getByLabelText(/^word/i), "dusk");
+    await user.type(screen.getByLabelText(/translation/i), "crepúsculo");
+
+    await user.click(seal());
+
+    await waitFor(() => expect(posted()).not.toBeNull());
+    expect(posted().vocabulary).toMatchObject({ word: "dusk", translation: "crepúsculo" });
+  });
+
+  it("gives each picture of a batch its own, folded until asked for", async () => {
+    files = [
+      { key: key("a"), name: "Harbour.jpg" },
+      { key: key("b"), name: "Lagoa.png" },
+    ];
+    const user = userEvent.setup();
+    open();
+    await user.click(screen.getByRole("button", { name: "Choose pictures" }));
+    await user.click(await screen.findByRole("button", { name: "Next picture" }));
+
+    // Folded: two pictures' worth of five boxes each is a form with no end.
+    expect(screen.queryByLabelText(/^word/i)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Vocabulary for Lagoa" }));
+    await user.type(screen.getByLabelText(/^word/i), "lagoon");
+    await user.click(screen.getByRole("button", { name: "Create 2 puzzles" }));
+
+    await waitFor(() => expect(allPosted()).toHaveLength(2));
+    expect(allPosted().map((p) => p.vocabulary.word)).toEqual([null, "lagoon"]);
   });
 });

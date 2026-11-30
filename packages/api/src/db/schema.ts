@@ -298,6 +298,23 @@ export const puzzle = sqliteTable(
      * as 0/1 — D1 has no boolean.
      */
     hideLocked: integer("hide_locked").notNull().default(0),
+    /**
+     * A word to learn from the picture, shown once the puzzle is complete.
+     *
+     * Every field optional — a puzzle made before vocabulary existed has none,
+     * and still belongs in the carousel. Nullable or defaulted, so the columns
+     * arrive as `ADD COLUMN` and never as the rebuild that drops
+     * `puzzle_frozen`. Not frozen: `puzzle_frozen` guards the grid and the
+     * image only, and a word is not where a bought piece sits.
+     *
+     * `en` or `pt`; the translation is Portuguese and exists only for `en`.
+     */
+    vocabLanguage: text("vocab_language").notNull().default("en"),
+    vocabWord: text("vocab_word"),
+    vocabMeaning: text("vocab_meaning"),
+    vocabExample: text("vocab_example"),
+    vocabSynonym: text("vocab_synonym"),
+    vocabTranslation: text("vocab_translation"),
     unlockedAt: text("unlocked_at"),
     completedAt: text("completed_at"),
     sealedAt: text("sealed_at").notNull(),
