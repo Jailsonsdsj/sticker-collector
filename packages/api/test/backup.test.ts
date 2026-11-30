@@ -576,6 +576,56 @@ describe("puzzles survive the round trip", () => {
     expect(spend?.puzzleId).toBe(restored.puzzles[0]?.id);
   });
 
+  it("carries a puzzle's vocabulary through a restore", async () => {
+    // The rows travel whole today, so this passes by construction — and that
+    // is exactly what it pins. A future export that names its columns would
+    // otherwise drop every word without a sound.
+    await seedAccount();
+    const puzzleId = await seedPuzzle();
+    await env.DB.prepare(
+      "UPDATE puzzle SET vocab_language = 'en', vocab_word = 'harbour', vocab_translation = 'porto' WHERE id = ?",
+    )
+      .bind(puzzleId)
+      .run();
+    const manifest = await exportManifest();
+
+    const fresh = await makeUser("Europe/Lisbon");
+    switchTo(fresh);
+    expect((await restore(manifest)).status).toBe(201);
+
+    expect((await exportManifest()).puzzles[0]).toMatchObject({
+      vocabLanguage: "en",
+      vocabWord: "harbour",
+      vocabTranslation: "porto",
+    });
+  });
+
+  it("restores a puzzle from a backup taken before vocabulary existed", async () => {
+    await seedAccount();
+    await seedPuzzle();
+    const manifest = await exportManifest();
+    const old = {
+      ...manifest,
+      puzzles: manifest.puzzles.map((row) => {
+        const copy = { ...row };
+        for (const column of Object.keys(copy)) {
+          if (column.startsWith("vocab")) delete copy[column];
+        }
+        return copy;
+      }),
+    };
+
+    const fresh = await makeUser("Europe/Lisbon");
+    switchTo(fresh);
+
+    expect((await restore(old)).status).toBe(201);
+    expect((await exportManifest()).puzzles[0]).toMatchObject({
+      title: "The harbour",
+      vocabLanguage: "en",
+      vocabWord: null,
+    });
+  });
+
   it("restores a backup taken before puzzles existed", async () => {
     // The reason `puzzles` is optional rather than a version bump: the old file
     // is exactly the one someone reaches for when they most need it.

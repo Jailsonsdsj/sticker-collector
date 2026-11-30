@@ -38,6 +38,8 @@ export function TabBar() {
   return (
     <nav
       aria-label="Primary"
+      // The floating vocabulary button never goes below this.
+      data-fab-floor
       // The bar itself spans the window — a strip of chrome that stops
       // mid-screen looks like a rendering fault — but the tabs inside it sit in
       // the app's own column, so they stay a thumb's reach apart on a monitor.

@@ -1,4 +1,5 @@
 import type { AlbumSummary, Puzzle } from "@sticker-collector/shared";
+import { EMPTY_VOCABULARY } from "@sticker-collector/shared";
 import { describe, expect, it } from "vitest";
 import {
   matching,
@@ -39,6 +40,7 @@ const puzzle = (over: Partial<Puzzle> = {}): Puzzle => ({
   rows: 2,
   cols: 3,
   hideLocked: false,
+  vocabulary: EMPTY_VOCABULARY,
   unlockedAt: "2026-07-02T00:00:00Z",
   completedAt: null,
   sealedAt: "2026-07-02T00:00:00Z",

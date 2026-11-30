@@ -4,6 +4,7 @@ import { ErrorBoundary } from "../ErrorBoundary";
 import { InstallPrompt } from "../InstallPrompt";
 import { UpdateToast } from "../UpdateToast";
 import { cx } from "../ui/cx";
+import { VocabularyFab } from "../VocabularyFab";
 import { APP_WIDTH } from "./appWidth";
 import { TabBar } from "./TabBar";
 
@@ -49,6 +50,9 @@ export function AppShell() {
           anywhere, including from a screen that has just crashed. */}
       <ApiErrorToast />
       <TabBar />
+      {/* On every screen, and only once a puzzle is finished — it renders
+          nothing until then. */}
+      <VocabularyFab />
       {/* Above everything, and never in the way: the running version keeps
           working until the user chooses to reload. */}
       <UpdateToast />

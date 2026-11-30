@@ -8,6 +8,7 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { db } from "../db/client";
 import { puzzle, puzzlePiece } from "../db/schema";
+import { toVocabulary, vocabularyColumns } from "../lib/vocabulary";
 import { idempotency } from "../middleware/idempotency";
 import { requireAuth } from "../middleware/require-auth";
 
@@ -46,6 +47,7 @@ function toPuzzle(row: PuzzleRow, ownedCount: number): Puzzle {
     rows: row.rows,
     cols: row.cols,
     hideLocked: row.hideLocked === 1,
+    vocabulary: toVocabulary(row),
     unlockedAt: row.unlockedAt,
     completedAt: row.completedAt,
     sealedAt: row.sealedAt,
@@ -92,6 +94,7 @@ puzzleRoutes.post("/", idempotency, async (c) => {
     rows: grid.rows,
     cols: grid.cols,
     hideLocked: input.hideLocked ? 1 : 0,
+    ...vocabularyColumns(input.vocabulary),
     unlockedAt: null,
     completedAt: null,
     sealedAt: now,
@@ -198,6 +201,7 @@ puzzleRoutes.patch("/:id", idempotency, async (c) => {
   if (input.unlockPrice !== undefined) patch.unlockPrice = input.unlockPrice;
   if (input.piecePrice !== undefined) patch.piecePrice = input.piecePrice;
   if (input.randomPrice !== undefined) patch.randomPrice = input.randomPrice;
+  if (input.vocabulary !== undefined) Object.assign(patch, vocabularyColumns(input.vocabulary));
 
   const database = db(c.env);
   const id = c.req.param("id");

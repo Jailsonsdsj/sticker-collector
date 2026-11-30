@@ -349,3 +349,39 @@ describe("the card follows the finger", () => {
     to.mockRestore();
   });
 });
+
+describe("showing something other than a sticker", () => {
+  const puzzleItem = {
+    id: "p1",
+    imageKey: key(9),
+    title: "The harbour",
+    description: null,
+    aspectRatio: "1536 / 864",
+    caption: <p>the word goes here</p>,
+  };
+
+  it("keeps the item's own shape instead of the sticker card", () => {
+    // A puzzle is never cropped (P9-07); forcing it into 5:7 here would do
+    // exactly that at the moment it is being shown off.
+    render(<StickerViewer stickers={[puzzleItem]} index={0} onIndex={vi.fn()} onClose={vi.fn()} />);
+    expect(card().style.aspectRatio).toBe("1536 / 864");
+  });
+
+  it("renders the caption under the title", () => {
+    render(<StickerViewer stickers={[puzzleItem]} index={0} onIndex={vi.fn()} onClose={vi.fn()} />);
+    expect(screen.getByText("the word goes here")).toBeInTheDocument();
+  });
+
+  it("can leave the download button out", () => {
+    render(
+      <StickerViewer
+        stickers={[puzzleItem]}
+        index={0}
+        onIndex={vi.fn()}
+        onClose={vi.fn()}
+        downloadable={false}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: /save image/i })).not.toBeInTheDocument();
+  });
+});

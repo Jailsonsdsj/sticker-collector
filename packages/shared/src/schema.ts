@@ -603,6 +603,64 @@ export type CreateAlbum = z.output<typeof createAlbumSchema>;
  * a piece sits — live in `puzzle.ts`; these are the wire formats.
  */
 
+/**
+ * A word the picture teaches, revealed when the puzzle is complete.
+ *
+ * Every text field optional: a puzzle can carry a word, a full entry, or
+ * nothing — and one with nothing still belongs in the carousel. Empty strings
+ * are read as absent, so a cleared box clears the field rather than storing "".
+ * Both languages take the same fields; the **translation is Portuguese and
+ * exists only for an English word** — the Worker drops it for `pt`.
+ */
+export const VOCAB_LANGUAGES = ["en", "pt"] as const;
+export type VocabLanguage = (typeof VOCAB_LANGUAGES)[number];
+
+const vocabText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .nullish()
+    .transform((v) => (v ? v : null));
+
+export const vocabularySchema = z.strictObject({
+  language: z.enum(VOCAB_LANGUAGES).default("en"),
+  word: vocabText(100),
+  meaning: vocabText(500),
+  example: vocabText(500),
+  synonym: vocabText(100),
+  translation: vocabText(100),
+});
+export type VocabularyInput = z.input<typeof vocabularySchema>;
+export type Vocabulary = z.output<typeof vocabularySchema>;
+
+/** The read model's vocabulary: always present, absent fields null. */
+export const puzzleVocabularySchema = z.object({
+  language: z.enum(VOCAB_LANGUAGES),
+  word: z.string().nullable(),
+  meaning: z.string().nullable(),
+  example: z.string().nullable(),
+  synonym: z.string().nullable(),
+  translation: z.string().nullable(),
+});
+export type PuzzleVocabulary = z.infer<typeof puzzleVocabularySchema>;
+
+/** No entry: what a puzzle without vocabulary reads as. */
+export const EMPTY_VOCABULARY: PuzzleVocabulary = {
+  language: "en",
+  word: null,
+  meaning: null,
+  example: null,
+  synonym: null,
+  translation: null,
+};
+
+/** True when nothing has been written — the card renders nothing for it. */
+export function isVocabularyEmpty(v: PuzzleVocabulary | Vocabulary): boolean {
+  const translation = v.language === "en" ? v.translation : null;
+  return !v.word && !v.meaning && !v.example && !v.synonym && !translation;
+}
+
 export const createPuzzleSchema = z
   .strictObject({
     title: titleSchema,
@@ -635,6 +693,8 @@ export const createPuzzleSchema = z
     pieces: z.int().refine(isPiecePreset, "not one of the piece counts on offer"),
     /** Locked pieces show nothing at all rather than grayscale art. */
     hideLocked: z.boolean().default(false),
+    /** Optional, and editable afterwards — it is not part of the seal. */
+    vocabulary: vocabularySchema.optional(),
   })
   .describe("A puzzle is sealed on create; the grid and the image are fixed from then on.");
 
@@ -667,8 +727,16 @@ export const updatePuzzleSchema = z
     piecePrice: z.int().min(0).max(1_000_000).optional(),
     /** 0 withdraws the offer; the route will not sell what has no price. */
     randomPrice: z.int().min(0).max(1_000_000).optional(),
+    /**
+     * The whole entry, replaced as one — not merged field by field. The form
+     * always holds all of it, and a merge would leave a translation behind
+     * when a word changes language.
+     */
+    vocabulary: vocabularySchema.optional(),
   })
-  .describe("Title, description and the three prices. The grid and image are not editable.");
+  .describe(
+    "Title, description, the three prices and the vocabulary. The grid and image are not editable.",
+  );
 
 export type UpdatePuzzleInput = z.input<typeof updatePuzzleSchema>;
 export type UpdatePuzzle = z.output<typeof updatePuzzleSchema>;
@@ -687,6 +755,7 @@ export const puzzleSchema = z.object({
   rows: z.int().min(1),
   cols: z.int().min(1),
   hideLocked: z.boolean(),
+  vocabulary: puzzleVocabularySchema,
   /** Null until bought. No piece can be bought inside a locked puzzle. */
   unlockedAt: instantSchema.nullable(),
   /** Set once, when the last piece lands. Until then the cover stays grey. */

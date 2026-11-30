@@ -1,4 +1,5 @@
 import type { Puzzle, UpdatePuzzleInput } from "@sticker-collector/shared";
+import { EMPTY_VOCABULARY } from "@sticker-collector/shared";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
@@ -17,6 +18,7 @@ const puzzle = (over: Partial<Puzzle> = {}): Puzzle => ({
   rows: 12,
   cols: 12,
   hideLocked: false,
+  vocabulary: EMPTY_VOCABULARY,
   unlockedAt: null,
   completedAt: null,
   sealedAt: "2026-09-01T00:00:00Z",
@@ -162,5 +164,43 @@ describe("a puzzle that is part built", () => {
     open({ ownedCount: 0 });
 
     expect(screen.queryByText(/reports having cost/i)).not.toBeInTheDocument();
+  });
+});
+
+describe("the vocabulary", () => {
+  it("opens on the puzzle's stored word", () => {
+    open({
+      vocabulary: { ...EMPTY_VOCABULARY, language: "pt", word: "saudade", meaning: "longing" },
+    });
+
+    expect(screen.getByLabelText(/^word/i)).toHaveValue("saudade");
+    expect(screen.getByRole("button", { name: "Português" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.queryByLabelText(/translation/i)).not.toBeInTheDocument();
+  });
+
+  it("adds a word to a puzzle that had none", async () => {
+    const { user, onSave } = open();
+
+    await user.type(screen.getByLabelText(/^word/i), "harbour");
+    await user.type(screen.getByLabelText(/translation/i), "porto");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    expect(saved(onSave).vocabulary).toMatchObject({
+      language: "en",
+      word: "harbour",
+      translation: "porto",
+      meaning: null,
+    });
+  });
+
+  it("opens on empty boxes for a puzzle read before vocabulary existed", () => {
+    // A list cached by an older build has no `vocabulary` key at all; the
+    // sheet must open on nothing rather than crash the shelf behind it.
+    open({ vocabulary: undefined as never });
+
+    expect(screen.getByLabelText(/^word/i)).toHaveValue("");
   });
 });

@@ -1,6 +1,8 @@
 import type { Puzzle, UpdatePuzzleInput } from "@sticker-collector/shared";
 import { useState } from "react";
-import { Button, Input, Sheet, Textarea } from "./ui";
+import { draftVocabularyFrom, toVocabularyInput } from "../lib/vocabularyDraft";
+import { Button, Field, Input, Sheet, Textarea } from "./ui";
+import { VocabularyFields } from "./VocabularyFields";
 
 export interface PuzzleEditFormProps {
   /** The puzzle being edited, or null when the form is closed. */
@@ -28,7 +30,7 @@ const num = (value: string): number | undefined => {
 /**
  * Editing a puzzle after it exists.
  *
- * **The words and the prices, and nothing else.** There is no picture and no
+ * **The words, the vocabulary and the prices, and nothing else.** There is no picture and no
  * piece count here, and that is not an omission: every piece already bought is
  * an index into that grid, so re-cutting a board would move the pieces someone
  * paid for. The `puzzle_frozen` trigger refuses both, and a form offering what
@@ -68,6 +70,7 @@ function Fields({
   const [unlockPrice, setUnlockPrice] = useState(String(puzzle.unlockPrice));
   const [piecePrice, setPiecePrice] = useState(String(puzzle.piecePrice));
   const [randomPrice, setRandomPrice] = useState(String(puzzle.randomPrice));
+  const [vocabulary, setVocabulary] = useState(() => draftVocabularyFrom(puzzle.vocabulary));
 
   const trimmed = title.trim();
 
@@ -80,6 +83,9 @@ function Fields({
       unlockPrice: num(unlockPrice),
       piecePrice: num(piecePrice),
       randomPrice: num(randomPrice),
+      // Sent whole every time: the API replaces the entry rather than merging
+      // it, so an emptied box really empties the field.
+      vocabulary: toVocabularyInput(vocabulary),
     });
   };
 
@@ -110,6 +116,14 @@ function Fields({
           value={description}
           onChange={(e) => setDescription(e.target.value)}
         />
+
+        <Field label="Vocabulary" hint="optional — shown when the puzzle is complete">
+          <VocabularyFields
+            idPrefix="puzzle-edit-vocab"
+            value={vocabulary}
+            onChange={setVocabulary}
+          />
+        </Field>
 
         <div className="flex gap-3">
           <Input
