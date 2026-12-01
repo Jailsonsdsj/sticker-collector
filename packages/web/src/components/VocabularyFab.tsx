@@ -53,7 +53,6 @@ export function VocabularyFab() {
     imageKey: p.imageKey,
     title: p.title,
     description: p.description,
-    aspectRatio: `${p.imageWidth} / ${p.imageHeight}`,
     caption: <VocabularyCard vocabulary={p.vocabulary} bare />,
   }));
 

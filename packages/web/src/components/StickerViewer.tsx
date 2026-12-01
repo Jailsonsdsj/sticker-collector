@@ -10,8 +10,11 @@ import {
 import { imageSrc } from "../lib/imageUpload";
 import { prefersMotion } from "../lib/placement";
 import { saveSticker } from "../lib/saveImage";
-import { cardFade, cardTilt, SWIPE_COMMIT_PX } from "../lib/swipe";
+import { cardFade, cardTilt, SWIPE_CLAIM_PX, SWIPE_COMMIT_PX, swipeDirection } from "../lib/swipe";
+import { CAPTION_PEEK_PAD, CaptionDrawer } from "./CaptionDrawer";
+import { ImageZoom } from "./ImageZoom";
 import { Button, ImageTile, Sheet } from "./ui";
+import { cx } from "./ui/cx";
 
 /**
  * One thing the viewer can show: an owned sticker, or a finished puzzle.
@@ -27,8 +30,6 @@ export interface ViewerItem {
   description: string | null;
   /** Named in the header when there is no title: "rare sticker". */
   tier?: string;
-  /** CSS aspect ratio for the card. Absent is the sticker's 5:7. */
-  aspectRatio?: string;
   /** Rendered under the description, inside the same scrolling caption. */
   caption?: ReactNode;
 }
@@ -65,6 +66,15 @@ export interface StickerViewerProps {
  *  exit is the flourish, the drag is the feedback. */
 const CARD_FLY_DEG = 18;
 
+/** Which way a gesture went, decided once and then held: sideways turns the
+ *  page, up and down works the drawer. Null until it has gone far enough. */
+type Axis = "x" | "y" | null;
+
+function lockAxis(dx: number, dy: number): Axis {
+  if (Math.max(Math.abs(dx), Math.abs(dy)) <= SWIPE_CLAIM_PX) return null;
+  return Math.abs(dx) > Math.abs(dy) ? "x" : "y";
+}
+
 export function StickerViewer({
   stickers,
   index,
@@ -72,8 +82,12 @@ export function StickerViewer({
   onClose,
   downloadable = true,
 }: StickerViewerProps) {
-  const drag = useRef<{ x: number; y: number; id: number } | null>(null);
+  const drag = useRef<{ x: number; y: number; id: number; axis: Axis } | null>(null);
+  /** Set once a finger has travelled; swallows the click that ends a swipe. */
+  const dragged = useRef(false);
   const frame = useRef<HTMLDivElement>(null);
+  const [zoomed, setZoomed] = useState(false);
+  const [reading, setReading] = useState(false);
   // Which way the last step went, so the new sticker enters from the side the
   // old one left towards. Without it every change slides in from the same
   // edge, and "back" feels identical to "next".
@@ -95,11 +109,23 @@ export function StickerViewer({
     }
   };
 
+  // Closing the viewer forgets the zoom; the drawer stays as it was between
+  // pictures (someone reading words wants the next words, too) but not between
+  // visits.
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setZoomed(false);
+      setReading(false);
+    }
+  }, [open]);
+
+  useEffect(() => {
+    if (!open || zoomed) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "ArrowRight") step(1);
       if (event.key === "ArrowLeft") step(-1);
+      if (event.key === "ArrowUp") setReading(true);
+      if (event.key === "ArrowDown") setReading(false);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -193,6 +219,7 @@ export function StickerViewer({
   if (!current || index === null) return null;
 
   const title = current.title ?? (current.tier ? `${current.tier} sticker` : "Untitled");
+  const hasCaption = Boolean(current.title || current.description || current.caption);
 
   return (
     <Sheet
@@ -222,32 +249,50 @@ export function StickerViewer({
         </Button>
       }
     >
-      <div className="flex min-h-0 flex-1 flex-col gap-4">
+      <div className="flex min-h-0 flex-1 flex-col gap-3">
         <div
           ref={frame}
-          // `touch-action: none` on the CARD only. This is the fix for the
-          // reported bug: the gesture used to sample its start and end and let
-          // the browser own everything in between, so a horizontal drag
-          // scrolled the album underneath while the picture sat still. Telling
-          // the browser to keep its hands off *this* box — and nothing else —
-          // hands the frames to the card and leaves the caption below it
-          // scrolling normally.
-          style={{ aspectRatio: current.aspectRatio ?? "var(--aspect-card)", touchAction: "none" }}
-          className="mx-auto w-full max-w-sm shrink-0 overflow-hidden rounded-2xl border border-border select-none"
+          // The SLIDE moves, not just the picture: the image and the words
+          // about it are one page, and a page turns as a whole.
+          //
+          // `touch-action: none` here is still the fix for the old bug — a
+          // gesture that let the browser own the frames scrolled the album
+          // underneath while the picture sat still. The open drawer's text
+          // hands vertical panning back to the browser so it can scroll.
+          style={{ touchAction: "none" }}
+          className="relative min-h-0 flex-1 overflow-hidden select-none"
+          // A drag ends in a click on whatever was under the finger — the
+          // picture or the grabber. It was a swipe, so the click is swallowed.
+          onClickCapture={(event) => {
+            if (!dragged.current) return;
+            dragged.current = false;
+            event.stopPropagation();
+            event.preventDefault();
+          }}
           onPointerDown={(event: ReactPointerEvent<HTMLDivElement>) => {
+            dragged.current = false;
             if (event.pointerType === "mouse") return;
-            drag.current = { x: event.clientX, y: event.clientY, id: event.pointerId };
-            // Captured, so a finger that leaves the card mid-drag still
-            // reports to it. Without this a fast flick ends in a card stuck
-            // halfway across the screen.
-            event.currentTarget.setPointerCapture?.(event.pointerId);
+            drag.current = { x: event.clientX, y: event.clientY, id: event.pointerId, axis: null };
           }}
           onPointerMove={(event: ReactPointerEvent<HTMLDivElement>) => {
             const from = drag.current;
             if (!from || !frame.current) return;
 
             const dx = event.clientX - from.x;
-            // At the ends of the collection the card still moves, but only a
+            const dy = event.clientY - from.y;
+            if (!from.axis) {
+              from.axis = lockAxis(dx, dy);
+              if (!from.axis) return;
+              dragged.current = true;
+              // Captured once the gesture is claimed, not on touch-down, so a
+              // plain tap still lands on the picture as a click. After this a
+              // finger that leaves the slide mid-flick still reports here.
+              event.currentTarget.setPointerCapture?.(event.pointerId);
+            }
+            // Up and down belong to the drawer, and it only answers on release.
+            if (from.axis === "y") return;
+
+            // At the ends of the collection the slide still moves, but only a
             // quarter as far: the resistance IS the message that there is
             // nothing that way.
             const room = (dx < 0 && index === stickers.length - 1) || (dx > 0 && index === 0);
@@ -266,6 +311,14 @@ export function StickerViewer({
 
             const dx = event.clientX - from.x;
             const dy = event.clientY - from.y;
+
+            if (from.axis === "y") {
+              // Swipe up opens the words, swipe down puts them away.
+              const vertical = swipeDirection(dy, dx);
+              if (vertical !== 0 && hasCaption) setReading(vertical < 0);
+              return;
+            }
+
             const committed =
               Math.abs(dx) > SWIPE_COMMIT_PX &&
               Math.abs(dx) > Math.abs(dy) &&
@@ -277,7 +330,7 @@ export function StickerViewer({
               return;
             }
 
-            // Snapped back, not cut back: a card that teleports home reads as
+            // Snapped back, not cut back: a slide that teleports home reads as
             // the app having missed the gesture.
             settle();
           }}
@@ -286,34 +339,49 @@ export function StickerViewer({
             settle();
           }}
         >
-          <ImageTile
-            // Keyed so moving to the next sticker shimmers again rather than
-            // showing the previous picture until the new one decodes.
-            key={current.id}
-            src={imageSrc(current.imageKey)}
-            className="object-cover"
-            loading="eager"
-          />
-        </div>
+          <button
+            type="button"
+            aria-label={`View ${title} full size`}
+            onClick={() => setZoomed(true)}
+            className={cx(
+              "absolute inset-x-0 top-0 flex cursor-zoom-in items-center justify-center",
+              "outline-none focus-visible:outline-2 focus-visible:outline-cyan",
+              // A closed drawer peeks over the bottom; the picture stops above
+              // it so the whole of it is always visible.
+              hasCaption ? cx("bottom-0", CAPTION_PEEK_PAD) : "bottom-0",
+            )}
+          >
+            <ImageTile
+              // Keyed so moving to the next sticker shimmers again rather than
+              // showing the previous picture until the new one decodes.
+              key={current.id}
+              src={imageSrc(current.imageKey)}
+              // Contained, never cropped: a landscape puzzle and a portrait
+              // sticker are both shown whole and centred.
+              className="object-contain"
+              loading="eager"
+            />
+          </button>
 
-        {/* Title and description in ONE scrolling block, not two. A long
-            description with its own scrollbar beneath a fixed title reads as
-            two panels; this reads as a caption that happens to be long. */}
-        {(current.title || current.description || current.caption) && (
-          <div className="mx-auto max-h-48 w-full max-w-sm shrink overflow-y-auto rounded-2xl border border-border bg-surface-1 p-4">
-            {current.title && (
-              <h3 className="font-display text-xl tracking-display text-ink uppercase italic">
-                {current.title}
-              </h3>
-            )}
-            {current.description && (
-              <p className="mt-2 whitespace-pre-line font-body text-md text-ink-secondary leading-relaxed">
-                {current.description}
-              </p>
-            )}
-            {current.caption}
-          </div>
-        )}
+          {/* Title and description in ONE scrolling block, not two. A long
+              description with its own scrollbar beneath a fixed title reads as
+              two panels; this reads as a caption that happens to be long. */}
+          {hasCaption && (
+            <CaptionDrawer expanded={reading} onExpanded={setReading}>
+              {current.title && (
+                <h3 className="font-display text-xl tracking-display text-ink uppercase italic">
+                  {current.title}
+                </h3>
+              )}
+              {current.description && (
+                <p className="mt-2 whitespace-pre-line font-body text-md text-ink-secondary leading-relaxed">
+                  {current.description}
+                </p>
+              )}
+              {current.caption}
+            </CaptionDrawer>
+          )}
+        </div>
 
         {failed && (
           <p role="alert" className="text-center font-body text-sm text-magenta">
@@ -325,6 +393,15 @@ export function StickerViewer({
           {index + 1} of {stickers.length}
         </p>
       </div>
+
+      {zoomed && (
+        <ImageZoom
+          key={current.id}
+          imageKey={current.imageKey}
+          alt={title}
+          onClose={() => setZoomed(false)}
+        />
+      )}
     </Sheet>
   );
 }
