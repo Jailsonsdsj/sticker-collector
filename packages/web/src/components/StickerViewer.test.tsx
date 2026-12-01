@@ -83,6 +83,8 @@ describe("looking at one sticker", () => {
       />,
     );
 
+    // Open the drawer first: closed, it only peeks and nothing scrolls.
+    fireEvent.click(screen.getByRole("button", { name: "Show description" }));
     const block = screen.getByRole("heading", { name: "Red Fox" }).parentElement as HTMLElement;
     expect(block.className).toContain("overflow-y-auto");
   });
@@ -356,15 +358,14 @@ describe("showing something other than a sticker", () => {
     imageKey: key(9),
     title: "The harbour",
     description: null,
-    aspectRatio: "1536 / 864",
     caption: <p>the word goes here</p>,
   };
 
-  it("keeps the item's own shape instead of the sticker card", () => {
-    // A puzzle is never cropped (P9-07); forcing it into 5:7 here would do
-    // exactly that at the moment it is being shown off.
+  it("shows the whole picture, whatever its shape", () => {
+    // A puzzle is never cropped (P9-07): contained, a landscape picture and a
+    // portrait sticker are both shown whole and centred.
     render(<StickerViewer stickers={[puzzleItem]} index={0} onIndex={vi.fn()} onClose={vi.fn()} />);
-    expect(card().style.aspectRatio).toBe("1536 / 864");
+    expect(document.querySelector("img")?.className).toContain("object-contain");
   });
 
   it("renders the caption under the title", () => {
@@ -383,5 +384,113 @@ describe("showing something other than a sticker", () => {
       />,
     );
     expect(screen.queryByRole("button", { name: /save image/i })).not.toBeInTheDocument();
+  });
+});
+
+describe("the words slide up over the picture", () => {
+  const described = [
+    sticker({ id: "a", title: "Red Fox", description: "Seen at dusk." }),
+    sticker({ id: "b", imageKey: key(2), title: "Grey Wolf" }),
+  ];
+  const grabber = () => screen.getByRole("button", { name: /description/i });
+
+  it("starts closed, peeking, with a grabber that says what it does", () => {
+    setup(0, described);
+    expect(grabber()).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("opens on a swipe up and closes on a swipe down", () => {
+    setup(0, described);
+
+    swipe(0, -(SWIPE_COMMIT_PX + 10));
+    expect(grabber()).toHaveAttribute("aria-expanded", "true");
+
+    swipe(0, SWIPE_COMMIT_PX + 10);
+    expect(grabber()).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("opens from the grabber without a swipe", async () => {
+    const user = userEvent.setup();
+    setup(0, described);
+
+    await user.click(grabber());
+    expect(grabber()).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("turns the page from the words, not only from the picture", () => {
+    // The slide is one page: a sideways swipe on the caption moves all of it.
+    const { onIndex } = setup(0, described);
+
+    swipe(-(SWIPE_COMMIT_PX + 10), 0, screen.getByText("Seen at dusk."));
+    expect(onIndex).toHaveBeenCalledWith(1);
+  });
+
+  it("does not appear when there is nothing to read", () => {
+    setup(0, [sticker()]);
+    expect(screen.queryByRole("button", { name: /description/i })).not.toBeInTheDocument();
+  });
+});
+
+describe("the full-size view", () => {
+  const openZoom = () => fireEvent.click(screen.getByRole("button", { name: /full size/i }));
+  const zoomView = () => screen.queryByRole("dialog", { name: "Full size image" });
+
+  it("opens when the picture is tapped", () => {
+    setup();
+    openZoom();
+    expect(zoomView()).toBeInTheDocument();
+  });
+
+  it("does not open at the end of a swipe", () => {
+    // The click that ends a drag lands on the picture; it was a swipe.
+    setup(1);
+    swipe(-30);
+    fireEvent.click(screen.getByRole("button", { name: /full size/i }));
+    expect(zoomView()).not.toBeInTheDocument();
+  });
+
+  it("zooms in and out, and fits back to the screen", async () => {
+    const user = userEvent.setup();
+    setup();
+    openZoom();
+
+    expect(screen.getByRole("button", { name: "Zoom out" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Fit" })).toBeDisabled();
+
+    await user.click(screen.getByRole("button", { name: "Zoom in" }));
+    expect(screen.getByText("150%")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Fit" }));
+    expect(screen.getByText("100%")).toBeInTheDocument();
+  });
+
+  it("closes on its own close button, leaving the viewer open", async () => {
+    const user = userEvent.setup();
+    const { onClose } = setup();
+    openZoom();
+
+    const closes = screen.getAllByRole("button", { name: "Close" });
+    await user.click(closes[closes.length - 1] as HTMLElement);
+
+    expect(zoomView()).not.toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("closes on Escape without closing the viewer behind it", () => {
+    const { onClose } = setup();
+    openZoom();
+
+    fireEvent.keyDown(window, { key: "Escape" });
+
+    expect(zoomView()).not.toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("holds the arrow keys while zoomed, so they do not change the picture underneath", () => {
+    const { onIndex } = setup();
+    openZoom();
+
+    fireEvent.keyDown(window, { key: "ArrowRight" });
+    expect(onIndex).not.toHaveBeenCalled();
   });
 });
