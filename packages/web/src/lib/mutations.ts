@@ -6,6 +6,7 @@ import type {
   CreateTaskInput,
   DeleteEpic,
   Epic,
+  ImportVocabularyResult,
   PullResult,
   PurchaseResult,
   Puzzle,
@@ -18,7 +19,9 @@ import type {
   UpdateEpic,
   UpdatePuzzleInput,
   UpdateTask,
+  Vocabulary,
 } from "@sticker-collector/shared";
+import { VOCABULARY_IMPORT_MAX_ROWS } from "@sticker-collector/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "./api";
 import { keys } from "./queries";
@@ -454,6 +457,41 @@ export function useCreatePuzzle() {
       }),
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: keys.puzzlesAll });
+    },
+    // Success or a refused word: either way the bank has moved.
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: keys.vocabularyAll });
+    },
+  });
+}
+
+/**
+ * Imports words into the bank, 200 at a time.
+ *
+ * The file is parsed in the browser; the Worker takes at most 200 entries a
+ * call. Chunks go one after another and the totals add up, so a 1,000-word
+ * file is five requests and one answer. A chunk that fails stops the rest and
+ * throws — the words already imported stay, and importing the file again
+ * skips them as duplicates, so a retry is safe.
+ */
+export function useImportVocabulary() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (words: Vocabulary[]): Promise<ImportVocabularyResult> => {
+      const total: ImportVocabularyResult = { imported: 0, duplicates: 0 };
+      for (let i = 0; i < words.length; i += VOCABULARY_IMPORT_MAX_ROWS) {
+        const part = await api<ImportVocabularyResult>("/api/vocabulary/import", {
+          method: "POST",
+          body: { words: words.slice(i, i + VOCABULARY_IMPORT_MAX_ROWS) },
+          idempotencyKey: crypto.randomUUID(),
+        });
+        total.imported += part.imported;
+        total.duplicates += part.duplicates;
+      }
+      return total;
+    },
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: keys.vocabularyAll });
     },
   });
 }

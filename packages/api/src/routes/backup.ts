@@ -22,6 +22,7 @@ import {
   subtask,
   task,
   user,
+  vocabularyWord,
   weekReport,
 } from "../db/schema";
 import { selectIn } from "../lib/selectIn";
@@ -110,6 +111,10 @@ backupRoutes.get("/manifest", async (c) => {
     .select()
     .from(motivationalPhrase)
     .where(eq(motivationalPhrase.userId, userId));
+  const vocabularyWords = await database
+    .select()
+    .from(vocabularyWord)
+    .where(eq(vocabularyWord.userId, userId));
 
   // Covers and stickers alike. Deduplicated: a derived edition shares keys with
   // its source, and the client fetches one copy of each.
@@ -144,6 +149,7 @@ backupRoutes.get("/manifest", async (c) => {
     dayScores,
     weekReports,
     motivationalPhrases,
+    vocabularyWords,
     imageKeys,
   };
   return c.json(body);
@@ -277,6 +283,13 @@ backupRoutes.post("/restore", idempotency, async (c) => {
     id: idFor(row.id),
     userId,
   }));
+  // After puzzles: a linked word points at the id its puzzle was just given.
+  const vocabularyWords = manifest.vocabularyWords.map((row) => ({
+    ...row,
+    id: idFor(row.id),
+    userId,
+    puzzleId: refTo(row.puzzleId),
+  }));
   const entries = manifest.ledger.map((row) => ({
     ...row,
     id: idFor(row.id),
@@ -303,6 +316,9 @@ backupRoutes.post("/restore", idempotency, async (c) => {
     ...chunkFor(holdings).map((rows) => database.insert(holding).values(rows as never)),
     ...chunkFor(puzzles).map((rows) => database.insert(puzzle).values(rows as never)),
     ...chunkFor(puzzlePieces).map((rows) => database.insert(puzzlePiece).values(rows as never)),
+    ...chunkFor(vocabularyWords).map((rows) =>
+      database.insert(vocabularyWord).values(rows as never),
+    ),
     ...chunkFor(entries).map((rows) => database.insert(ledger).values(rows as never)),
     ...chunkFor(dayScores).map((rows) => database.insert(dayScore).values(rows as never)),
     ...chunkFor(weekReports).map((rows) => database.insert(weekReport).values(rows as never)),
@@ -332,6 +348,7 @@ backupRoutes.post("/restore", idempotency, async (c) => {
       motivationalPhrases: manifest.motivationalPhrases.length,
       puzzles: manifest.puzzles.length,
       puzzlePieces: manifest.puzzlePieces.length,
+      vocabularyWords: manifest.vocabularyWords.length,
     },
   };
   return c.json(body, 201);

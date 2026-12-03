@@ -20,6 +20,7 @@ import { puzzlePurchaseRoutes } from "./routes/puzzlePurchases";
 import { puzzleRoutes } from "./routes/puzzles";
 import { reportRoutes } from "./routes/reports";
 import { taskRoutes } from "./routes/tasks";
+import { vocabularyRoutes } from "./routes/vocabulary";
 import { walletRoutes } from "./routes/wallet";
 import { weekReportRoutes } from "./routes/weekReport";
 
@@ -45,6 +46,7 @@ app.route("/api/albums", purchaseRoutes);
 app.route("/api/albums", pullRoutes);
 app.route("/api/albums", albumListRoutes);
 app.route("/api/offers", offerRoutes);
+app.route("/api/vocabulary", vocabularyRoutes);
 app.route("/api/puzzles", puzzleRoutes);
 // Mounted on the same prefix, like purchases on albums: idempotency is claimed
 // per route, never on a wildcard, or the second middleware sees its own claim.

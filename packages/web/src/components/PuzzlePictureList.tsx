@@ -1,4 +1,4 @@
-import { IMAGE_SIZES } from "@sticker-collector/shared";
+import { type AvailableWord, IMAGE_SIZES } from "@sticker-collector/shared";
 import { type Dispatch, useState } from "react";
 import { imageSrc } from "../lib/imageUpload";
 import {
@@ -7,14 +7,16 @@ import {
   draftGrid,
   type PuzzleDraft,
 } from "../lib/puzzleDraft";
-import { isDraftVocabularyEmpty } from "../lib/vocabularyDraft";
 import { Button, Input } from "./ui";
-import { VocabularyFields } from "./VocabularyFields";
+import { WordAssignment } from "./WordAssignment";
 
 export interface PictureListProps {
   draft: PuzzleDraft;
   dispatch: Dispatch<DraftAction>;
   disabled?: boolean;
+  /** The bank's next words: picture i gets words[i], or types its own. */
+  words?: readonly AvailableWord[];
+  wordsLoading?: boolean;
 }
 
 /**
@@ -24,7 +26,13 @@ export interface PictureListProps {
  * vocabulary are the picture's, the way an album's stickers each carry their
  * own title and description while the album prices them all.
  */
-export function PictureList({ draft, dispatch, disabled }: PictureListProps) {
+export function PictureList({
+  draft,
+  dispatch,
+  disabled,
+  words = [],
+  wordsLoading = false,
+}: PictureListProps) {
   return (
     <ul className="flex flex-col gap-4">
       {draft.pictures.map((picture, index) => (
@@ -35,6 +43,8 @@ export function PictureList({ draft, dispatch, disabled }: PictureListProps) {
           index={index}
           dispatch={dispatch}
           disabled={disabled}
+          word={words[index] ?? null}
+          wordsLoading={wordsLoading}
         />
       ))}
     </ul>
@@ -47,11 +57,18 @@ function Row({
   index,
   dispatch,
   disabled,
-}: PictureListProps & { picture: DraftPicture; index: number }) {
-  // Folded by default: five boxes under every row of a twelve-picture batch is
-  // a form nobody can see the end of. Open from the start when it has a word,
-  // so a filled-in entry is never hidden behind a toggle.
-  const [open, setOpen] = useState(() => !isDraftVocabularyEmpty(picture.vocabulary));
+  word,
+  wordsLoading,
+}: Omit<PictureListProps, "words"> & {
+  picture: DraftPicture;
+  index: number;
+  word: AvailableWord | null;
+}) {
+  // Folded by default when the bank supplies the word: twelve word cards under
+  // twelve rows is a form nobody can see the end of. A picture the bank has no
+  // word for is always open — it cannot be created until one is typed.
+  const [open, setOpen] = useState(false);
+  const mustType = !wordsLoading && word === null;
   const grid = draftGrid(draft, picture);
   const name = picture.title || `picture ${index + 1}`;
 
@@ -84,24 +101,28 @@ function Row({
         </Button>
       </div>
 
-      <Button
-        variant="ghost"
-        tone="cyan"
-        size="sm"
-        className="self-start"
-        aria-expanded={open}
-        aria-label={`Vocabulary for ${name}`}
-        onClick={() => setOpen((was) => !was)}
-      >
-        {open ? "Hide vocabulary" : "Vocabulary"}
-      </Button>
-      {open && (
-        <VocabularyFields
+      {!mustType && (
+        <Button
+          variant="ghost"
+          tone="cyan"
+          size="sm"
+          className="self-start"
+          aria-expanded={open}
+          aria-label={`Vocabulary for ${name}`}
+          onClick={() => setOpen((was) => !was)}
+        >
+          {open ? "Hide word" : word ? `Word: ${word.word}` : "Word"}
+        </Button>
+      )}
+      {(open || mustType) && (
+        <WordAssignment
           idPrefix={`puzzle-${index}-vocab`}
           size="sm"
-          value={picture.vocabulary}
+          word={word}
+          loading={Boolean(wordsLoading)}
+          manual={picture.vocabulary}
           disabled={disabled}
-          onChange={(value) =>
+          onManual={(value) =>
             dispatch({ kind: "pictureVocabulary", imageKey: picture.imageKey, value })
           }
         />

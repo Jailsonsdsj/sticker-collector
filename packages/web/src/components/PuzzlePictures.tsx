@@ -1,4 +1,4 @@
-import type { Size } from "@sticker-collector/shared";
+import type { AvailableWord, Size } from "@sticker-collector/shared";
 import type { Dispatch } from "react";
 import { type DraftAction, isBatch, type PuzzleDraft } from "../lib/puzzleDraft";
 import { PictureList, Thumb } from "./PuzzlePictureList";
@@ -9,6 +9,9 @@ export interface PuzzlePicturesProps {
   draft: PuzzleDraft;
   dispatch: Dispatch<DraftAction>;
   disabled?: boolean;
+  /** The bank's next words, one per picture in order. */
+  words?: readonly AvailableWord[];
+  wordsLoading?: boolean;
 }
 
 /**
@@ -19,7 +22,13 @@ export interface PuzzlePicturesProps {
  * the prices the rest of the form sets. A batch lists every picture with its
  * own title, since the form's single Title field cannot name five puzzles.
  */
-export function PuzzlePictures({ draft, dispatch, disabled }: PuzzlePicturesProps) {
+export function PuzzlePictures({
+  draft,
+  dispatch,
+  disabled,
+  words = [],
+  wordsLoading = false,
+}: PuzzlePicturesProps) {
   const add = (imageKey: string, size: Size, fileName: string) =>
     dispatch({ kind: "addImage", value: imageKey, ...size, fileName });
   const replace = (imageKey: string, size: Size, fileName: string) =>
@@ -45,7 +54,13 @@ export function PuzzlePictures({ draft, dispatch, disabled }: PuzzlePicturesProp
     >
       <div className="flex flex-col gap-3">
         {batch ? (
-          <PictureList draft={draft} dispatch={dispatch} disabled={disabled} />
+          <PictureList
+            draft={draft}
+            dispatch={dispatch}
+            disabled={disabled}
+            words={words}
+            wordsLoading={wordsLoading}
+          />
         ) : only ? (
           // Full colour here. The grey cover is what the LIST shows for an
           // unfinished puzzle; this is the author looking at their own picture

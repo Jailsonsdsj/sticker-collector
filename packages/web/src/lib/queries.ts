@@ -2,6 +2,7 @@ import type {
   AlbumDetail,
   AlbumQuery,
   AlbumSummary,
+  AvailableWord,
   EffortReport,
   Epic,
   LocalDate,
@@ -10,6 +11,7 @@ import type {
   Puzzle,
   PuzzleDetail,
   Task,
+  VocabularyStats,
   Wallet,
   WeeklyOffers,
   WeekReport,
@@ -36,6 +38,9 @@ export const keys = {
   album: (id: string) => ["albums", "detail", id] as const,
   puzzlesAll: ["puzzles"] as const,
   offers: ["offers"] as const,
+  vocabularyAll: ["vocabulary"] as const,
+  availableWords: (count: number) => ["vocabulary", "available", count] as const,
+  vocabularyStats: ["vocabulary", "stats"] as const,
   puzzle: (id: string) => ["puzzles", "detail", id] as const,
   momentum: ["reports", "momentum"] as const,
   day: (date: LocalDate) => ["reports", "day", date] as const,
@@ -76,6 +81,26 @@ export function useEpics() {
  */
 export function useOffers() {
   return useQuery({ queryKey: keys.offers, queryFn: () => api<WeeklyOffers>("/api/offers") });
+}
+
+/**
+ * The next `count` words the bank will hand out, oldest first — one per
+ * picture on the puzzle form, in picture order.
+ */
+export function useAvailableWords(count: number) {
+  const n = Math.max(1, count);
+  return useQuery({
+    queryKey: keys.availableWords(n),
+    queryFn: () => api<AvailableWord[]>(`/api/vocabulary/available?limit=${n}`),
+  });
+}
+
+/** Available vs linked, for the Stats tab. */
+export function useVocabularyStats() {
+  return useQuery({
+    queryKey: keys.vocabularyStats,
+    queryFn: () => api<VocabularyStats>("/api/vocabulary/stats"),
+  });
 }
 
 export function useWallet() {

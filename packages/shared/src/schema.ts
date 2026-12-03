@@ -704,8 +704,24 @@ export const createPuzzleSchema = z
     pieces: z.int().refine(isPiecePreset, "not one of the piece counts on offer"),
     /** Locked pieces show nothing at all rather than grayscale art. */
     hideLocked: z.boolean().default(false),
-    /** Optional, and editable afterwards — it is not part of the seal. */
+    /**
+     * A word from the bank, claimed by this puzzle. The server copies the
+     * entry onto the puzzle; `vocabulary` is ignored when this is set.
+     */
+    vocabularyWordId: idSchema.optional(),
+    /**
+     * A word typed by hand — accepted only when the bank has no free word.
+     * Editable afterwards: the word is not part of the seal.
+     */
     vocabulary: vocabularySchema.optional(),
+  })
+  /**
+   * **Every new puzzle carries a word**: from the bank, or typed by hand when
+   * the bank is empty. Puzzles made before this rule keep whatever they had.
+   */
+  .refine((input) => input.vocabularyWordId !== undefined || Boolean(input.vocabulary?.word), {
+    message: "a puzzle needs a word: pick one from the bank or type one",
+    path: ["vocabulary"],
   })
   .describe("A puzzle is sealed on create; the grid and the image are fixed from then on.");
 
@@ -1002,6 +1018,12 @@ export const backupManifestSchema = z.object({
   /** The home screen's rotating phrases. Optional, like every table added
    *  after version 1, so older files keep restoring. */
   motivationalPhrases: z.array(z.record(z.string(), z.unknown())).default([]),
+  /**
+   * The word bank — waiting words and the ones given to puzzles. The waiting
+   * ones exist nowhere else: a CSV imported months ago may be long gone.
+   * Optional for the same reason as the tables above: old files still restore.
+   */
+  vocabularyWords: z.array(z.record(z.string(), z.unknown())).default([]),
   /** Every image the data references — the irreplaceable half of a backup. */
   imageKeys: z.array(z.string()),
 });
@@ -1021,6 +1043,7 @@ export const restoreResultSchema = z.object({
     routineSlots: z.int().default(0),
     subtasks: z.int().default(0),
     motivationalPhrases: z.int().default(0),
+    vocabularyWords: z.int().default(0),
   }),
 });
 export type RestoreResult = z.infer<typeof restoreResultSchema>;

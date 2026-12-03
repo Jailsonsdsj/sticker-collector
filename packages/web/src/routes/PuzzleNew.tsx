@@ -5,7 +5,8 @@ import { DiscardDraftDialog } from "../components/DiscardDraftDialog";
 import { AppHeader } from "../components/layout";
 import { PuzzlePictures } from "../components/PuzzlePictures";
 import { Button, Chip, Coin, Field, Input, Textarea } from "../components/ui";
-import { VocabularyFields } from "../components/VocabularyFields";
+import { WordAssignment } from "../components/WordAssignment";
+import { ApiError } from "../lib/api";
 import { useCreatePuzzle } from "../lib/mutations";
 import {
   draftGrid,
@@ -18,6 +19,10 @@ import {
   totalCost,
   validate,
 } from "../lib/puzzleDraft";
+import { useAvailableWords } from "../lib/queries";
+
+/** How many bank words the form previews — the server's own cap. */
+const WORD_PREVIEW = 50;
 
 /**
  * Creating a puzzle.
@@ -49,14 +54,20 @@ export function PuzzleNew() {
 
   const [creating, setCreating] = useState(false);
   const grid = draftGrid(draft);
-  const problem = validate(draft);
   const batch = isBatch(draft);
   const count = draft.pictures.length;
+  // One bank word per picture, in picture order: picture i gets words[i].
+  // Asked for a fixed 50 (the server's cap), not for `count`: a count in the
+  // key would refetch on every picture added and flash "Finding a word…".
+  const bank = useAvailableWords(Math.max(WORD_PREVIEW, count));
+  const words = bank.data ?? [];
+  const problem = bank.isPending ? null : validate(draft, words.length);
 
   const blocker = useBlocker(() => !leaving.current && !isPristine(draft));
 
   async function seal() {
-    const payloads = toPayloads(draft);
+    if (bank.isPending) return;
+    const payloads = toPayloads(draft, words);
     if (!payloads || creating) return;
 
     setFailure(null);
@@ -68,14 +79,20 @@ export function PuzzleNew() {
         lastId = (await create.mutateAsync(payload)).id;
         made += 1;
       }
-    } catch {
+    } catch (error) {
       // Stay put: the images are uploaded and the prices are typed, and
       // closing would cost both. Only what is still to make stays listed.
       dispatch({ kind: "created", count: made });
+      // 409: the bank moved under the form — a word was taken, or words were
+      // imported while one was typed. The bank is re-read either way, so the
+      // form already shows the truth when this message is read.
+      const bankMoved = error instanceof ApiError && error.status === 409;
       setFailure(
-        made > 0
-          ? `Created ${made} of ${payloads.length}. The rest could not be created. Try again.`
-          : `Could not create the ${payloads.length > 1 ? "puzzles" : "puzzle"}. Try again.`,
+        bankMoved
+          ? "Your word bank changed while you were filling this in. Check the words and try again."
+          : made > 0
+            ? `Created ${made} of ${payloads.length}. The rest could not be created. Try again.`
+            : `Could not create the ${payloads.length > 1 ? "puzzles" : "puzzle"}. Try again.`,
       );
       return;
     } finally {
@@ -117,17 +134,25 @@ export function PuzzleNew() {
 
         {/* A batch gives each picture its own word, beside its own title. */}
         {!batch && (
-          <Field label="Vocabulary" hint="optional — shown when the puzzle is complete">
-            <VocabularyFields
+          <Field label="Vocabulary" hint="required — shown when the puzzle is complete">
+            <WordAssignment
               idPrefix="puzzle-vocab"
-              value={draft.vocabulary}
+              word={words[0] ?? null}
+              loading={bank.isPending}
+              manual={draft.vocabulary}
               disabled={creating}
-              onChange={(value) => dispatch({ kind: "vocabulary", value })}
+              onManual={(value) => dispatch({ kind: "vocabulary", value })}
             />
           </Field>
         )}
 
-        <PuzzlePictures draft={draft} dispatch={dispatch} disabled={creating} />
+        <PuzzlePictures
+          draft={draft}
+          dispatch={dispatch}
+          disabled={creating}
+          words={words}
+          wordsLoading={bank.isPending}
+        />
 
         <Field
           label="Pieces"
@@ -220,7 +245,7 @@ export function PuzzleNew() {
         <Button
           tone="lime"
           block
-          disabled={!isSealable(draft) || creating}
+          disabled={bank.isPending || !isSealable(draft, words.length) || creating}
           loading={creating}
           onClick={seal}
         >

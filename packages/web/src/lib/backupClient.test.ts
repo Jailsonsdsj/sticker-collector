@@ -32,6 +32,7 @@ function manifest(over: Partial<BackupManifest> = {}): BackupManifest {
     dayScores: [],
     weekReports: [],
     motivationalPhrases: [],
+    vocabularyWords: [],
     imageKeys: [key(1), key(999)],
     ...over,
   };

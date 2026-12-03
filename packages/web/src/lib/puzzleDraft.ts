@@ -267,12 +267,26 @@ function coins(value: string): number | null {
  * Returns the first problem, in the order the form reads — a list of every
  * fault at once is a wall of red on a form the user has barely started.
  */
-export function validate(draft: PuzzleDraft): string | null {
+/**
+ * What is wrong with the draft, or null when it can be sealed.
+ *
+ * `freeWords` is how many words the bank has free. Picture *i* takes the
+ * bank's *i*-th word, so a picture past the end of the bank needs a word typed
+ * by hand — every new puzzle carries one. Defaulted to "plenty" so a caller
+ * that is not asking about words is not told about them.
+ */
+export function validate(draft: PuzzleDraft, freeWords = Number.POSITIVE_INFINITY): string | null {
   if (isBatch(draft)) {
     if (draft.pictures.some((p) => p.title.trim() === "")) return "Every puzzle needs a title.";
+    if (draft.pictures.some((p, i) => i >= freeWords && !p.vocabulary.word.trim())) {
+      return "Your word bank ran out: type a word for every picture without one.";
+    }
   } else {
     if (draft.title.trim() === "") return "A title is required.";
     if (draft.pictures.length === 0) return "Pick the picture to cut up.";
+    if (freeWords === 0 && !draft.vocabulary.word.trim()) {
+      return "Your word bank is empty: type a word for this puzzle.";
+    }
   }
   if (coins(draft.unlockPrice) === null) {
     return "The unlock price must be a whole number of coins.";
@@ -290,8 +304,8 @@ export function validate(draft: PuzzleDraft): string | null {
   return null;
 }
 
-export function isSealable(draft: PuzzleDraft): boolean {
-  return validate(draft) === null;
+export function isSealable(draft: PuzzleDraft, freeWords?: number): boolean {
+  return validate(draft, freeWords) === null;
 }
 
 /**
@@ -321,11 +335,25 @@ export function draftGrid(draft: PuzzleDraft, picture = draft.pictures[0]) {
  * ready. The cut, the prices and the description are the same for all of them;
  * only the picture and the title differ.
  */
-export function toPayloads(draft: PuzzleDraft): CreatePuzzleInput[] | null {
-  if (!isSealable(draft)) return null;
+export function toPayloads(
+  draft: PuzzleDraft,
+  /** The bank's next words. Absent: not asking about the bank — every
+   *  picture sends the word typed for it, as `validate`'s default assumes. */
+  words?: readonly { id: string }[],
+): CreatePuzzleInput[] | null {
+  if (!isSealable(draft, words?.length)) return null;
   const batch = isBatch(draft);
 
-  return draft.pictures.map((p) => ({
+  // Picture i claims the bank's i-th word; past the end of the bank, the word
+  // typed for it. The server copies a bank entry itself, so only its id goes.
+  const wordFor = (p: DraftPicture, i: number) => {
+    const fromBank = words?.[i];
+    return fromBank
+      ? { vocabularyWordId: fromBank.id }
+      : { vocabulary: toVocabularyInput(batch ? p.vocabulary : draft.vocabulary) };
+  };
+
+  return draft.pictures.map((p, i) => ({
     title: (batch ? p.title : draft.title).trim(),
     description: draft.description.trim() || null,
     imageKey: p.imageKey,
@@ -336,6 +364,6 @@ export function toPayloads(draft: PuzzleDraft): CreatePuzzleInput[] | null {
     randomPrice: draft.randomPrice.trim() === "" ? null : (coins(draft.randomPrice) ?? null),
     pieces: draft.pieces,
     hideLocked: draft.hideLocked,
-    vocabulary: toVocabularyInput(batch ? p.vocabulary : draft.vocabulary),
+    ...wordFor(p, i),
   }));
 }
