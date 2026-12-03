@@ -136,6 +136,7 @@ album that hides locked slots it is not downloaded at all.
 3. The week starts on **Monday at midnight in the user's timezone**. The draw is made once and holds for the whole week; an offered item that is unlocked is not replaced.
 4. An offered card shows a **50% off** badge and the full price struck through beside the offer price. The shelf says how many are on offer and the last day the offer holds.
 5. The price shown is the price charged. If the offer has turned over between showing it and paying it, the unlock is refused and nothing is spent.
+6. On the **Locked** tab, this week's offers come **first**, then everything else **newest to oldest**. Newest is that tab's default sort, and it has no Status sort, since everything on it shares one status. Another sort can be picked, and the offers stay on top within it. The order is applied before paging, so the offers are always on page 1. Other tabs keep their own order.
 
 **Unlocking, and finishing**
 

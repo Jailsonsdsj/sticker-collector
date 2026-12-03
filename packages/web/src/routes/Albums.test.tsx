@@ -751,6 +751,64 @@ describe("the weekly offer", () => {
   });
 });
 
+describe("the Locked tab", () => {
+  const openLocked = async () => {
+    const user = userEvent.setup();
+    render(<Albums />, { wrapper });
+    await user.click(screen.getByRole("tab", { name: "Locked" }));
+    return user;
+  };
+  /** Card titles in the order they are on screen. */
+  const order = () => screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
+
+  beforeEach(() => {
+    albums = [
+      album({ id: "old", title: "Oldest", createdAt: "2026-01-01T00:00:00Z" }),
+      album({ id: "mid", title: "Middle", createdAt: "2026-06-01T00:00:00Z" }),
+      album({ id: "new", title: "Newest", createdAt: "2026-11-01T00:00:00Z" }),
+    ];
+    puzzles = [puzzle({ id: "pz", title: "Puzzle", createdAt: "2026-09-01T00:00:00Z" })];
+  });
+
+  it("lists newest to oldest by default, albums and puzzles together", async () => {
+    await openLocked();
+
+    await waitFor(() => expect(order()).toEqual(["Newest", "Puzzle", "Middle", "Oldest"]));
+  });
+
+  it("puts this week's offers on top, newest first among them too", async () => {
+    offers.items.push(
+      { kind: "album", id: "old", unlockPrice: 200, offerPrice: 100 },
+      { kind: "album", id: "mid", unlockPrice: 200, offerPrice: 100 },
+    );
+    await openLocked();
+
+    await waitFor(() => expect(order()).toEqual(["Middle", "Oldest", "Newest", "Puzzle"]));
+  });
+
+  it("keeps offers on top under another sort", async () => {
+    offers.items.push({ kind: "album", id: "old", unlockPrice: 200, offerPrice: 100 });
+    const user = await openLocked();
+
+    await user.click(screen.getByRole("button", { name: "Title" }));
+
+    await waitFor(() => expect(order()).toEqual(["Oldest", "Middle", "Newest", "Puzzle"]));
+  });
+
+  it("selects Newest, and offers no Status chip that would sort nothing", async () => {
+    await openLocked();
+
+    expect(screen.getByRole("button", { name: "Newest" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByRole("button", { name: "Status" })).not.toBeInTheDocument();
+  });
+
+  it("asks the server for newest first, so both halves agree", async () => {
+    await openLocked();
+
+    await waitFor(() => expect(albumCalls().at(-1)).toContain("sort=created"));
+  });
+});
+
 describe("an expired session", () => {
   it("goes to the login screen instead of showing an empty shelf", async () => {
     fetchMock.mockImplementation(async () => json({ error: "unauthorized" }, 401));

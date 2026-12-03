@@ -225,3 +225,35 @@ export function shelf(
 
   return items.filter((item) => SHOWS[filter].includes(statusOf(item))).sort(comparator(sort));
 }
+
+/**
+ * The sort a tab actually uses.
+ *
+ * On **Locked**, "status" orders nothing — every item there has the same
+ * status, so it fell through to alphabetical. The Locked tab's default is
+ * newest first instead: what was just made is what you are most likely
+ * deciding whether to open. Every other tab keeps the sort it was given.
+ */
+export function effectiveSort(filter: ShelfFilter, sort: ShelfSort): ShelfSort {
+  return filter === "locked" && sort === "status" ? "created" : sort;
+}
+
+/** The sorts a tab offers as chips. Locked drops Status, which means nothing there. */
+export function sortsFor(filter: ShelfFilter, sorts: readonly ShelfSort[]): ShelfSort[] {
+  return filter === "locked" ? sorts.filter((sort) => sort !== "status") : [...sorts];
+}
+
+/**
+ * Lifts this week's offers to the top, keeping the sort inside both halves.
+ *
+ * A stable partition, not a comparator key: the offers stay in the order the
+ * chosen sort put them, and so does everything below. Applied **before**
+ * paging, so a deal is always on page 1 rather than wherever its title or date
+ * would have landed it.
+ */
+export function offersFirst(
+  items: readonly ShelfItem[],
+  onOffer: (item: ShelfItem) => boolean,
+): ShelfItem[] {
+  return [...items.filter(onOffer), ...items.filter((item) => !onOffer(item))];
+}
