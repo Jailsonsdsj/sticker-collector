@@ -487,6 +487,46 @@ export const motivationalPhrase = sqliteTable(
   (table) => [index("motivational_phrase_user_idx").on(table.userId, table.createdAt)],
 );
 
+/**
+ * The week's half-price draw: which locked albums and puzzles are on offer.
+ *
+ * Stored, not derived, so the draw holds still for the whole week. A hash of
+ * (user, week, item) would be stateless but unstable — every album created
+ * mid-week would re-rank the set and could knock a deal off the shelf someone
+ * was saving for.
+ *
+ * `slot` is 0..7 and unique per week: two first-reads racing each other both
+ * try to fill the same slots, and `INSERT OR IGNORE` keeps exactly one draw.
+ * The per-item uniques stop the same album being dealt twice. NULLs are
+ * distinct in a SQLite UNIQUE, so the album column does not collide on puzzle
+ * rows, nor the other way round.
+ *
+ * Rows are never updated. An offered item that is unlocked keeps its row, so
+ * buying one does not deal a replacement.
+ */
+export const weeklyOffer = sqliteTable(
+  "weekly_offer",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id),
+    /** The Monday the week starts on, in the user's timezone. */
+    weekStart: text("week_start").notNull(),
+    slot: integer("slot").notNull(),
+    albumId: text("album_id").references(() => album.id),
+    puzzleId: text("puzzle_id").references(() => puzzle.id),
+    createdAt: text("created_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("weekly_offer_slot_uq").on(table.userId, table.weekStart, table.slot),
+    uniqueIndex("weekly_offer_album_uq").on(table.userId, table.weekStart, table.albumId),
+    uniqueIndex("weekly_offer_puzzle_uq").on(table.userId, table.weekStart, table.puzzleId),
+    check("weekly_offer_one_item", sql`(${table.albumId} IS NULL) <> (${table.puzzleId} IS NULL)`),
+    check("weekly_offer_slot_range", sql`${table.slot} >= 0 AND ${table.slot} < 8`),
+  ],
+);
+
 // idempotency middleware storage (architecture.md §4.4).
 export const mutation = sqliteTable("mutation", {
   key: text("key").primaryKey(),

@@ -9,7 +9,10 @@ import { Button, Dialog } from "./ui";
  */
 export interface Unlockable {
   title: string;
+  /** What this unlock charges. */
   unlockPrice: number;
+  /** The sealed price, when a weekly offer undercuts it. */
+  regularPrice?: number;
 }
 
 export interface UnlockDialogProps {
@@ -54,6 +57,12 @@ export function UnlockDialog({ item, balance, pending, onConfirm, onClose }: Unl
         </>
       }
     >
+      {item?.regularPrice !== undefined && (
+        <p className="mb-2 font-body text-sm text-magenta">
+          On offer this week: <s className="font-numeric">{item.regularPrice}</s>{" "}
+          <span className="font-numeric font-bold">{price}</span> coins.
+        </p>
+      )}
       <p className="font-body text-sm text-ink-secondary">
         {affordable ? (
           <>

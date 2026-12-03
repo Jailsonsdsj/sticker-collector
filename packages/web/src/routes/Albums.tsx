@@ -5,6 +5,7 @@ import { AlbumCard } from "../components/AlbumCard";
 import { BackupNudge } from "../components/BackupNudge";
 import { CreateChoiceDialog } from "../components/CreateChoiceDialog";
 import { AlbumGrid, AppHeader } from "../components/layout";
+import { OfferBanner } from "../components/OfferBanner";
 import { PuzzleCard } from "../components/PuzzleCard";
 import { PuzzleEditForm } from "../components/PuzzleEditForm";
 import { SearchField } from "../components/SearchField";
@@ -13,12 +14,14 @@ import { UnlockDialog } from "../components/UnlockDialog";
 import { Button, Chip, EmptyState, ErrorState, Skeleton, Tabs } from "../components/ui";
 import { ApiError } from "../lib/api";
 import { useUnlockAlbum, useUnlockPuzzle, useUpdatePuzzle } from "../lib/mutations";
+import { offerLookup } from "../lib/offers";
 import { playUnlock } from "../lib/placement";
-import { useAlbums, usePuzzles, useWallet } from "../lib/queries";
+import { useAlbums, useOffers, usePuzzles, useWallet } from "../lib/queries";
 import {
   matching,
   ofKind,
   type ShelfFilter,
+  type ShelfItem,
   type ShelfKind,
   serverStatus,
   shelf,
@@ -112,7 +115,13 @@ export function paginate<T>(rows: T[], page: number, perPage = ALBUMS_PER_PAGE) 
 
 export function Albums() {
   const [creating, setCreating] = useState(false);
-  const [unlocking, setUnlocking] = useState<UnlockTarget | null>(null);
+  /**
+   * WHAT is being unlocked — not at what price. The price is derived from the
+   * current offer on every render, so a dialog opened while `/api/offers` was
+   * still loading corrects itself to the offer price instead of freezing the
+   * full one (which the server would then refuse as a changed price).
+   */
+  const [unlocking, setUnlocking] = useState<ShelfItem | null>(null);
   /** What the ⋯ on a card is about to delete, and nothing until one is chosen. */
   const [deleting, setDeleting] = useState<ShelfDeleteTarget | null>(null);
   /** The puzzle whose edit form is open. Albums have none — theirs is sealed. */
@@ -145,6 +154,8 @@ export function Albums() {
   const albums = useAlbums({ status: serverStatus(filter), sort });
   const puzzles = usePuzzles();
   const wallet = useWallet();
+  const offers = useOffers();
+  const offerFor = offerLookup(offers.data);
   const unlockAlbum = useUnlockAlbum();
   const unlockPuzzle = useUnlockPuzzle();
 
@@ -170,6 +181,9 @@ export function Albums() {
   const noneOfKind = kind !== "both" && shown.length === 0 && onTab.length > 0;
 
   const { pages, current, visible } = paginate(items, page);
+  const confirming: UnlockTarget | null = unlocking
+    ? unlockTarget(unlocking, offerFor(unlocking.kind, unlocking.id))
+    : null;
 
   return (
     <>
@@ -194,6 +208,8 @@ export function Albums() {
       {/* Puzzles too: a puzzle's master image exists nowhere else, so it is the
           most irreplaceable thing the app holds. */}
       <BackupNudge items={[...rows, ...(puzzles.data ?? [])]} />
+
+      <OfferBanner offers={offers.data} />
 
       <Tabs
         items={FILTERS}
@@ -280,12 +296,17 @@ export function Albums() {
       ) : (
         <>
           <AlbumGrid>
-            {visible.map((item) =>
-              item.kind === "album" ? (
+            {visible.map((item) => {
+              const offer = offerFor(item.kind, item.id);
+              return item.kind === "album" ? (
                 <AlbumCard
                   key={item.id}
                   album={item.album}
-                  onUnlock={() => setUnlocking(unlockTarget(item))}
+                  offerPrice={offer}
+                  // The server's cue was judged at full price; on offer, the
+                  // half price is what the balance has to cover.
+                  affordable={offer === null ? item.album.affordable : offer <= balance}
+                  onUnlock={() => setUnlocking(item)}
                   onDelete={() =>
                     setDeleting({
                       kind: "album",
@@ -303,8 +324,9 @@ export function Albums() {
                   // knows the balance while it builds the row. A puzzle's is
                   // computed here, against the wallet this screen already
                   // holds — one number, two ways of reaching it.
-                  affordable={item.puzzle.unlockPrice <= balance}
-                  onUnlock={() => setUnlocking(unlockTarget(item))}
+                  affordable={(offer ?? item.puzzle.unlockPrice) <= balance}
+                  offerPrice={offer}
+                  onUnlock={() => setUnlocking(item)}
                   onDelete={() =>
                     setDeleting({
                       kind: "puzzle",
@@ -315,8 +337,8 @@ export function Albums() {
                   }
                   onEdit={() => setEditing(item.puzzle)}
                 />
-              ),
-            )}
+              );
+            })}
           </AlbumGrid>
 
           {/* Absent entirely on a single page: controls that can never do
@@ -365,14 +387,17 @@ export function Albums() {
       />
 
       <UnlockDialog
-        item={unlocking}
+        item={confirming}
         balance={balance}
         pending={unlockAlbum.isPending || unlockPuzzle.isPending}
         onClose={() => setUnlocking(null)}
         onConfirm={async () => {
-          if (!unlocking) return;
-          const { kind, id } = unlocking;
-          await (kind === "album" ? unlockAlbum : unlockPuzzle).mutateAsync(id);
+          if (!confirming) return;
+          const { kind, id, unlockPrice } = confirming;
+          await (kind === "album" ? unlockAlbum : unlockPuzzle).mutateAsync({
+            id,
+            price: unlockPrice,
+          });
           setUnlocking(null);
           // After the dialog closes and the card re-renders unlocked: the ring
           // is on the card, and the card is only there once the list refreshes.

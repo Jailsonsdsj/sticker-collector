@@ -38,7 +38,7 @@ test("a completed task pays, and the coins unlock an album and buy a sticker", a
   // lines from now, so this journey has to say which shelf it means.
   //
   // All, not Locked. On Locked the card would vanish the instant it is
-  // unlocked, which makes the `Unlock 200` assertion below pass for the wrong
+  // unlocked, which makes the unlock-button assertion below pass for the wrong
   // reason and leaves nothing to click through to the album.
   await page.getByRole("tab", { name: "All" }).click();
 
@@ -46,13 +46,22 @@ test("a completed task pays, and the coins unlock an album and buy a sticker", a
   // art were missing — a broken <img> leaves the card intact — and the images
   // are the half of a sticker album that cannot be regenerated.
   await expectImageLoaded(page.getByRole("link", { name: /Forest Friends/ }).locator("img"));
-  await page.getByRole("button", { name: "Unlock 200" }).click();
+
+  // **On offer, deterministically.** The weekly offer draws up to eight locked
+  // items, and the seed has exactly one — so Forest Friends is always in the
+  // draw, at half its sealed 200. That makes this journey the end-to-end check
+  // of the offer too: the price on the card, the price in the dialog, and the
+  // price the ledger takes must all be the same 100. If the seed ever grows
+  // past eight locked items this stops being deterministic — see P9-25.
+  const unlock = page.getByRole("button", { name: "Unlock for 100, was 200" });
+  await unlock.click();
 
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByText(/This costs/)).toBeVisible();
-  await dialog.getByRole("button", { name: "Spend 200" }).click();
+  await expect(dialog.getByText(/On offer this week/)).toBeVisible();
+  await dialog.getByRole("button", { name: "Spend 100" }).click();
 
-  await expect(page.getByRole("button", { name: "Unlock 200" })).toBeHidden();
+  await expect(unlock).toBeHidden();
 
   // ── Buy ─────────────────────────────────────────────────────────────────
   await page.getByRole("link", { name: /Forest Friends/ }).click();
@@ -67,7 +76,8 @@ test("a completed task pays, and the coins unlock an album and buy a sticker", a
   await expectImageLoaded(collected.locator("img"));
 
   await page.getByRole("link", { name: /tasks/i }).click();
-  await expectBalance(page, opening + 30 - 200 - 10);
+  // 100, not 200: the ledger took the offer price the card and dialog showed.
+  await expectBalance(page, opening + 30 - 100 - 10);
 });
 
 test("the ledger is the balance: a reload cannot change it", async ({ page }) => {

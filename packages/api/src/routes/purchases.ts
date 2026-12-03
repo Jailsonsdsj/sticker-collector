@@ -4,6 +4,7 @@ import { Hono } from "hono";
 import { db } from "../db/client";
 import { album, holding, sticker } from "../db/schema";
 import { balance, PAID_FOR, spendStatement, stampCompletion } from "../lib/ledger";
+import { priceUnlock } from "../lib/offers";
 import { idempotency } from "../middleware/idempotency";
 import { requireAuth } from "../middleware/require-auth";
 import { liveAlbums } from "./albums";
@@ -41,6 +42,11 @@ purchaseRoutes.post("/:id/unlock", idempotency, async (c) => {
   if (!row) return c.json({ error: "album not found" }, 404);
   if (row.unlockedAt) return c.json({ error: "already unlocked" }, 409);
 
+  // Half price if it is in this week's offer; the sealed price is untouched.
+  const pricing = await priceUnlock(database, userId, c.req, "album", albumId, row.unlockPrice);
+  if (!pricing.ok) return c.json(pricing.body, pricing.status);
+  const { price } = pricing;
+
   const ledgerId = crypto.randomUUID();
   const now = new Date().toISOString();
 
@@ -50,7 +56,7 @@ purchaseRoutes.post("/:id/unlock", idempotency, async (c) => {
       {
         id: ledgerId,
         userId,
-        amountCoins: -row.unlockPrice,
+        amountCoins: -price,
         reason: "album_unlock",
         albumId,
         createdAt: now,
@@ -68,7 +74,7 @@ purchaseRoutes.post("/:id/unlock", idempotency, async (c) => {
 
   const body: PurchaseResult = {
     balance: await balance(c.env.DB, userId),
-    spentCoins: row.unlockPrice,
+    spentCoins: price,
     albumId,
     stickerId: null,
     quantity: null,

@@ -7,14 +7,16 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { useParams } from "react-router";
 import { AppHeader } from "../components/layout";
+import { OfferBadge } from "../components/OfferTag";
 import { PuzzleBoard } from "../components/PuzzleBoard";
 import { PuzzleInfoDialog } from "../components/PuzzleInfoDialog";
 import { Celebration } from "../components/reveal/Celebration";
 import { Button, Coin, ErrorState, ProgressBar, Skeleton } from "../components/ui";
 import { VocabularyCard } from "../components/VocabularyCard";
 import { usePullPiece, useUnlockPieces, useUnlockPuzzle } from "../lib/mutations";
+import { offerLookup } from "../lib/offers";
 import { LANDING_FLOURISH_MS, playPieceLanding } from "../lib/placement";
-import { usePuzzle, useWallet } from "../lib/queries";
+import { useOffers, usePuzzle, useWallet } from "../lib/queries";
 
 /**
  * One puzzle, as a board.
@@ -32,6 +34,7 @@ export function PuzzleView() {
   const puzzle = usePuzzle(id);
   const [showing, setShowing] = useState(false);
   const wallet = useWallet();
+  const offers = useOffers();
   const unlock = useUnlockPuzzle();
   const buy = useUnlockPieces(id ?? "");
   const pull = usePullPiece(id ?? "");
@@ -115,6 +118,9 @@ export function PuzzleView() {
 
   const cost = board.piecePrice * picked.size;
   const balance = wallet.data?.balance ?? 0;
+  // The same weekly offer the shelf shows: opening it from here costs the same.
+  const offerPrice = offerLookup(offers.data)("puzzle", board.id);
+  const openPrice = offerPrice ?? board.unlockPrice;
   /**
    * What the one Unlock button buys: the picked pieces, or — with nothing
    * picked — a random one, when the author priced a gamble. Null when neither
@@ -355,16 +361,20 @@ export function PuzzleView() {
               <span className="mr-auto flex items-center gap-1 font-body text-sm text-ink-secondary">
                 Opens for
                 <Coin size="xs" />
-                <span className="font-numeric font-bold text-coin">{board.unlockPrice}</span>
+                {offerPrice !== null && (
+                  <s className="font-numeric text-ink-muted">{board.unlockPrice}</s>
+                )}
+                <span className="font-numeric font-bold text-coin">{openPrice}</span>
+                {offerPrice !== null && <OfferBadge />}
               </span>
               <Button
                 tone="violet"
                 size="sm"
-                disabled={board.unlockPrice > balance || unlock.isPending}
+                disabled={openPrice > balance || unlock.isPending}
                 loading={unlock.isPending}
-                onClick={() => id && unlock.mutate(id)}
+                onClick={() => id && unlock.mutate({ id, price: openPrice })}
               >
-                {board.unlockPrice > balance ? "Not enough coins" : "Unlock puzzle"}
+                {openPrice > balance ? "Not enough coins" : "Unlock puzzle"}
               </Button>
             </>
           )}
