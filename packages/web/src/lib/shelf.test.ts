@@ -2,12 +2,15 @@ import type { AlbumSummary, Puzzle } from "@sticker-collector/shared";
 import { EMPTY_VOCABULARY } from "@sticker-collector/shared";
 import { describe, expect, it } from "vitest";
 import {
+  effectiveSort,
   matching,
+  offersFirst,
   ofKind,
   puzzleStatus,
   type ShelfFilter,
   serverStatus,
   shelf,
+  sortsFor,
   unlockTarget,
 } from "./shelf";
 
@@ -421,5 +424,44 @@ describe("showing one kind of thing", () => {
   it("returns nothing when the shelf holds none of that kind", () => {
     const albumsOnly = shelf([album({ id: "a1" })], [], "all", "title");
     expect(ofKind(albumsOnly, "puzzle")).toEqual([]);
+  });
+});
+
+describe("the Locked tab's order", () => {
+  it("defaults to newest first, since every item there has the same status", () => {
+    expect(effectiveSort("locked", "status")).toBe("created");
+  });
+
+  it("keeps a sort the user chose on Locked", () => {
+    expect(effectiveSort("locked", "title")).toBe("title");
+  });
+
+  it("leaves every other tab's sort alone", () => {
+    expect(effectiveSort("collecting", "status")).toBe("status");
+    expect(effectiveSort("all", "status")).toBe("status");
+  });
+
+  it("offers no Status chip on Locked, where it would sort nothing", () => {
+    const all = ["status", "title", "progress", "created"] as const;
+    expect(sortsFor("locked", all)).toEqual(["title", "progress", "created"]);
+    expect(sortsFor("all", all)).toEqual([...all]);
+  });
+});
+
+describe("offers first", () => {
+  const item = (id: string) => ({ kind: "album" as const, id, album: album({ id }) });
+
+  it("lifts the offers to the top and keeps the sort inside both halves", () => {
+    const sorted = ["a", "b", "c", "d", "e"].map(item);
+    const offered = new Set(["d", "b"]);
+
+    const ids = offersFirst(sorted, (i) => offered.has(i.id)).map((i) => i.id);
+
+    expect(ids).toEqual(["b", "d", "a", "c", "e"]);
+  });
+
+  it("changes nothing when nothing is on offer", () => {
+    const sorted = ["a", "b"].map(item);
+    expect(offersFirst(sorted, () => false).map((i) => i.id)).toEqual(["a", "b"]);
   });
 });

@@ -18,13 +18,16 @@ import { offerLookup } from "../lib/offers";
 import { playUnlock } from "../lib/placement";
 import { useAlbums, useOffers, usePuzzles, useWallet } from "../lib/queries";
 import {
+  effectiveSort,
   matching,
+  offersFirst,
   ofKind,
   type ShelfFilter,
   type ShelfItem,
   type ShelfKind,
   serverStatus,
   shelf,
+  sortsFor,
   type UnlockTarget,
   unlockTarget,
 } from "../lib/shelf";
@@ -151,7 +154,9 @@ export function Albums() {
 
   // Undefined for a tab that spans two statuses — the server takes one, so
   // Collecting fetches unfiltered and `shelf` narrows it.
-  const albums = useAlbums({ status: serverStatus(filter), sort });
+  // Locked orders newest first by default — `effectiveSort` says why.
+  const order = effectiveSort(filter, sort);
+  const albums = useAlbums({ status: serverStatus(filter), sort: order });
   const puzzles = usePuzzles();
   const wallet = useWallet();
   const offers = useOffers();
@@ -169,7 +174,12 @@ export function Albums() {
   // albums; `shelf` mixes the puzzles in and re-sorts the whole thing with a
   // comparator that matches the server's, so an album does not move just
   // because a puzzle exists.
-  const onTab = shelf(rows, puzzles.data ?? [], filter, sort);
+  const sorted = shelf(rows, puzzles.data ?? [], filter, order);
+  // On Locked, this week's deals come first, whatever the sort below them.
+  const onTab =
+    filter === "locked"
+      ? offersFirst(sorted, (item) => offerFor(item.kind, item.id) !== null)
+      : sorted;
   const shown = ofKind(onTab, kind);
   const items = matching(shown, query);
   // A search that matches nothing is not an empty shelf, and saying "make one"
@@ -249,14 +259,14 @@ export function Albums() {
 
       <div className="mb-5 flex items-center gap-2 overflow-x-auto">
         <span className="font-body text-2xs tracking-kicker text-ink-muted uppercase">Sort</span>
-        {ALBUM_SORTS.map((option) => (
+        {sortsFor(filter, ALBUM_SORTS).map((option) => (
           <Chip
             key={option}
             size="sm"
             tone="cyan"
             fill="tint"
             font="body"
-            selected={sort === option}
+            selected={order === option}
             onClick={() => update({ sort: option, page: 0 })}
           >
             {SORT_LABELS[option]}
