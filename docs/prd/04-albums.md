@@ -129,6 +129,14 @@ description.
 A locked sticker cannot be opened. Its art is the thing being earned, and in an
 album that hides locked slots it is not downloaded at all.
 
+**Weekly offer**
+
+1. Every week, **eight** locked items on the shelf — albums and puzzles, drawn from one pool — unlock at **50% off**. Fewer than eight locked items means all of them.
+2. Only the **unlock price** is discounted, rounded down to whole coins. Tier prices, the random-sticker price and piece prices are part of the seal and never change.
+3. The week starts on **Monday at midnight in the user's timezone**. The draw is made once and holds for the whole week; an offered item that is unlocked is not replaced.
+4. An offered card shows a **50% off** badge and the full price struck through beside the offer price. The shelf says how many are on offer and the last day the offer holds.
+5. The price shown is the price charged. If the offer has turned over between showing it and paying it, the unlock is refused and nothing is spent.
+
 **Unlocking, and finishing**
 
 Unlocking costs real coins and is the gate on everything else in an album, so

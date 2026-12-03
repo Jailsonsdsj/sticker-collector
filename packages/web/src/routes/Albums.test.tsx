@@ -1,4 +1,4 @@
-import type { AlbumSummary } from "@sticker-collector/shared";
+import type { AlbumSummary, WeeklyOffers } from "@sticker-collector/shared";
 import { EMPTY_VOCABULARY } from "@sticker-collector/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
@@ -62,11 +62,32 @@ const aPuzzle = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
+/** A puzzle row as `/api/puzzles` returns it. */
+const puzzle = (over: Record<string, unknown> = {}) => ({
+  id: "p1",
+  title: "The harbour",
+  description: null,
+  imageKey: `img/${"b".repeat(64)}.jpg`,
+  unlockPrice: 100,
+  piecePrice: 25,
+  rows: 2,
+  cols: 3,
+  hideLocked: false,
+  vocabulary: EMPTY_VOCABULARY,
+  unlockedAt: null,
+  completedAt: null,
+  sealedAt: "2026-09-01T00:00:00Z",
+  createdAt: "2026-09-01T00:00:00Z",
+  ownedCount: 0,
+  ...over,
+});
+
 let fetchMock: ReturnType<typeof vi.fn>;
 let queryClient: QueryClient;
 let albums: AlbumSummary[];
 let puzzles: Record<string, unknown>[];
 let balance: number;
+let offers: WeeklyOffers;
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -91,6 +112,7 @@ beforeEach(() => {
   albums = [album()];
   puzzles = [];
   balance = 1000;
+  offers = { weekStart: "2026-11-30", endsOn: "2026-12-07", items: [] };
   queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
@@ -99,6 +121,7 @@ beforeEach(() => {
     if (url.startsWith("/api/albums?")) return json(albums);
     if (url.startsWith("/api/puzzles")) return json(puzzles);
     if (url.startsWith("/api/wallet")) return json({ balance });
+    if (url.startsWith("/api/offers")) return json(offers);
     return json([]);
   });
   vi.stubGlobal("fetch", fetchMock);
@@ -623,6 +646,82 @@ describe("unlocking", () => {
   });
 });
 
+describe("the weekly offer", () => {
+  const onOffer = (kind: "album" | "puzzle", id: string, unlockPrice: number) => {
+    offers.items.push({ kind, id, unlockPrice, offerPrice: Math.floor(unlockPrice / 2) });
+  };
+  const unlockBody = () => {
+    const post = fetchMock.mock.calls.find(([, init]) => (init as RequestInit)?.method === "POST");
+    return JSON.parse(((post as unknown[])[1] as RequestInit).body as string);
+  };
+
+  it("marks an offered album and shows both prices on its button", async () => {
+    onOffer("album", "alb1", 200);
+    await open();
+
+    expect(await screen.findByText("50% off")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Unlock for 100, was 200" })).toBeInTheDocument();
+  });
+
+  it("says how many are on offer, and the last day it holds", async () => {
+    onOffer("album", "alb1", 200);
+    await open();
+
+    // `endsOn` is the exclusive Monday; the last day of the offer is Sunday.
+    const banner = await screen.findByRole("status");
+    expect(banner).toHaveTextContent("1 unlock 50% off");
+    expect(banner).toHaveTextContent(/Sun/);
+  });
+
+  it("leaves an album that is not on offer at full price, with no banner", async () => {
+    await open();
+
+    expect(screen.getByRole("button", { name: "Unlock 200" })).toBeInTheDocument();
+    expect(screen.queryByText("50% off")).not.toBeInTheDocument();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
+  it("confirms at the offer price, with the full price struck beside it", async () => {
+    onOffer("album", "alb1", 200);
+    const user = await open();
+
+    await user.click(await screen.findByRole("button", { name: "Unlock for 100, was 200" }));
+
+    expect(dialog().getByText(/On offer this week/)).toBeInTheDocument();
+    expect(dialog().getByRole("button", { name: "Spend 100" })).toBeInTheDocument();
+  });
+
+  it("sends the price the user agreed to, so a turned-over offer cannot overcharge", async () => {
+    onOffer("album", "alb1", 200);
+    const user = await open();
+
+    await user.click(await screen.findByRole("button", { name: "Unlock for 100, was 200" }));
+    await user.click(dialog().getByRole("button", { name: "Spend 100" }));
+
+    await waitFor(() => expect(unlockBody()).toEqual({ price: 100 }));
+  });
+
+  it("marks an album affordable at half price even when the server judged full price", async () => {
+    balance = 120;
+    albums = [album({ affordable: false })];
+    onOffer("album", "alb1", 200);
+    const user = await open();
+
+    await user.click(await screen.findByRole("button", { name: "Unlock for 100, was 200" }));
+    expect(dialog().getByRole("button", { name: "Spend 100" })).toBeEnabled();
+  });
+
+  it("puts a puzzle on offer the same way", async () => {
+    puzzles = [puzzle({ id: "p1", unlockedAt: null, unlockPrice: 90 })];
+    onOffer("puzzle", "p1", 90);
+    await open();
+
+    expect(
+      await screen.findByRole("button", { name: "Unlock for 45, was 90" }),
+    ).toBeInTheDocument();
+  });
+});
+
 describe("an expired session", () => {
   it("goes to the login screen instead of showing an empty shelf", async () => {
     fetchMock.mockImplementation(async () => json({ error: "unauthorized" }, 401));
@@ -743,25 +842,6 @@ describe("paginate", () => {
 });
 
 describe("the shelf holds puzzles too", () => {
-  const puzzle = (over: Record<string, unknown> = {}) => ({
-    id: "p1",
-    title: "The harbour",
-    description: null,
-    imageKey: `img/${"b".repeat(64)}.jpg`,
-    unlockPrice: 100,
-    piecePrice: 25,
-    rows: 2,
-    cols: 3,
-    hideLocked: false,
-    vocabulary: EMPTY_VOCABULARY,
-    unlockedAt: null,
-    completedAt: null,
-    sealedAt: "2026-09-01T00:00:00Z",
-    createdAt: "2026-09-01T00:00:00Z",
-    ownedCount: 0,
-    ...over,
-  });
-
   it("shows one beside the albums, badged so you can tell them apart", async () => {
     puzzles = [puzzle()];
     render(<Albums />, { wrapper });

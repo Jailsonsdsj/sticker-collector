@@ -9,6 +9,7 @@ import { Hono } from "hono";
 import { db } from "../db/client";
 import { puzzle, puzzlePiece } from "../db/schema";
 import { balance, PAID_FOR, spendStatement } from "../lib/ledger";
+import { priceUnlock } from "../lib/offers";
 import { idempotency } from "../middleware/idempotency";
 import { requireAuth } from "../middleware/require-auth";
 import { livePuzzles } from "./puzzles";
@@ -47,6 +48,11 @@ puzzlePurchaseRoutes.post("/:id/unlock", idempotency, async (c) => {
   if (!row) return c.json({ error: "puzzle not found" }, 404);
   if (row.unlockedAt) return c.json({ error: "already unlocked" }, 409);
 
+  // Half price if it is in this week's offer; the sealed price is untouched.
+  const pricing = await priceUnlock(database, userId, c.req, "puzzle", puzzleId, row.unlockPrice);
+  if (!pricing.ok) return c.json(pricing.body, pricing.status);
+  const { price } = pricing;
+
   const ledgerId = crypto.randomUUID();
   const now = new Date().toISOString();
 
@@ -56,7 +62,7 @@ puzzlePurchaseRoutes.post("/:id/unlock", idempotency, async (c) => {
       {
         id: ledgerId,
         userId,
-        amountCoins: -row.unlockPrice,
+        amountCoins: -price,
         reason: "puzzle_unlock",
         puzzleId,
         createdAt: now,
@@ -74,7 +80,7 @@ puzzlePurchaseRoutes.post("/:id/unlock", idempotency, async (c) => {
 
   const body: PuzzlePurchase = {
     balance: await balance(c.env.DB, userId),
-    spentCoins: row.unlockPrice,
+    spentCoins: price,
     puzzleId,
     pieces: [],
     completed: false,

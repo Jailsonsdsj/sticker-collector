@@ -305,17 +305,34 @@ export const useBulkDuplicateTasks = () => useBulkTaskAction("/api/tasks/bulk-du
  * affordability of every *other* album) and the wallet. Missing the wallet
  * would leave a balance on screen that the next purchase silently contradicts.
  */
+/**
+ * What an unlock sends: the item, and the price the user agreed to.
+ *
+ * The price goes to the server so a weekly offer that ends between the confirm
+ * dialog opening and the tap landing is refused (409) rather than charged at
+ * the new price. Either way the offer is re-read afterwards, so the shelf shows
+ * whatever is true now.
+ */
+export interface UnlockRequest {
+  id: string;
+  price: number;
+}
+
 export function useUnlockAlbum() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (albumId: string) =>
-      api<PurchaseResult>(`/api/albums/${albumId}/unlock`, {
+    mutationFn: ({ id, price }: UnlockRequest) =>
+      api<PurchaseResult>(`/api/albums/${id}/unlock`, {
         method: "POST",
+        body: { price },
         idempotencyKey: crypto.randomUUID(),
       }),
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: keys.albumsAll });
       void client.invalidateQueries({ queryKey: keys.wallet });
+    },
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: keys.offers });
     },
   });
 }
@@ -511,15 +528,20 @@ export function useDeletePuzzle() {
 export function useUnlockPuzzle() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) =>
+    mutationFn: ({ id, price }: UnlockRequest) =>
       api<PuzzlePurchase>(`/api/puzzles/${id}/unlock`, {
         method: "POST",
+        body: { price },
         idempotencyKey: crypto.randomUUID(),
       }),
     onSuccess: (result) => {
       void client.invalidateQueries({ queryKey: keys.puzzle(result.puzzleId) });
       void client.invalidateQueries({ queryKey: keys.puzzlesAll });
       void client.invalidateQueries({ queryKey: keys.wallet });
+    },
+    // See `UnlockRequest`: a refused price means the offer moved.
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: keys.offers });
     },
   });
 }

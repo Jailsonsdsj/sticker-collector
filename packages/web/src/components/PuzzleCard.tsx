@@ -1,13 +1,16 @@
 import { type Puzzle, pieceCount } from "@sticker-collector/shared";
 import { Link } from "react-router";
 import { imageSrc } from "../lib/imageUpload";
+import { OfferBadge, UnlockPrice } from "./OfferTag";
 import { Badge, Button, ImageTile, OptionsMenu, ProgressBar } from "./ui";
 import { cx } from "./ui/cx";
 
 export interface PuzzleCardProps {
   puzzle: Puzzle;
-  /** Whether the balance covers `unlockPrice` right now. */
+  /** Whether the balance covers the price this unlock would charge right now. */
   affordable: boolean;
+  /** This week's half price, or null/absent when it is not on offer. */
+  offerPrice?: number | null;
   onUnlock: () => void;
   /** Opens the delete confirmation — see `AlbumCard`, which carries the same ⋯. */
   onDelete?: () => void;
@@ -37,10 +40,18 @@ export interface PuzzleCardProps {
  * the other has to be opened first, is a difference the user has to learn for
  * no reason.
  */
-export function PuzzleCard({ puzzle, affordable, onUnlock, onDelete, onEdit }: PuzzleCardProps) {
+export function PuzzleCard({
+  puzzle,
+  affordable,
+  onUnlock,
+  onDelete,
+  onEdit,
+  offerPrice = null,
+}: PuzzleCardProps) {
   const total = pieceCount({ rows: puzzle.rows, cols: puzzle.cols });
   const done = puzzle.completedAt !== null;
   const locked = puzzle.unlockedAt === null;
+  const onOffer = locked && offerPrice !== null;
   const percent = total === 0 ? 0 : (puzzle.ownedCount / total) * 100;
 
   return (
@@ -73,10 +84,11 @@ export function PuzzleCard({ puzzle, affordable, onUnlock, onDelete, onEdit }: P
           style={{ filter: done ? "var(--filter-unlocked)" : "var(--filter-locked)" }}
         />
 
-        <span className="absolute top-2 left-2">
+        <span className="absolute top-2 left-2 flex flex-col items-start gap-1">
           <Badge tone="violet" variant="overlay" size="sm">
             Puzzle
           </Badge>
+          {onOffer && <OfferBadge />}
         </span>
 
         {/* Out of the ⋯'s corner when there is one, exactly as an album's is. */}
@@ -135,7 +147,7 @@ export function PuzzleCard({ puzzle, affordable, onUnlock, onDelete, onEdit }: P
           // arithmetic.
           className={cx(affordable && "shadow-coin")}
         >
-          Unlock {puzzle.unlockPrice}
+          <UnlockPrice price={puzzle.unlockPrice} offerPrice={onOffer ? offerPrice : null} />
         </Button>
       ) : (
         // The album card's bar, exactly: same size, same tones, same number

@@ -131,12 +131,22 @@ export type UnlockTarget = {
   kind: ShelfItem["kind"];
   id: string;
   title: string;
+  /** What this unlock charges — the offer price when there is one. */
   unlockPrice: number;
+  /** The sealed price, present only when an offer undercuts it. */
+  regularPrice?: number;
 };
 
-export function unlockTarget(item: ShelfItem): UnlockTarget {
+/**
+ * What the confirm dialog is about to spend. `offerPrice` is this week's half
+ * price, or null; it replaces the price charged and keeps the sealed one beside
+ * it, so the dialog can show both.
+ */
+export function unlockTarget(item: ShelfItem, offerPrice: number | null = null): UnlockTarget {
   const { title, unlockPrice } = item.kind === "album" ? item.album : item.puzzle;
-  return { kind: item.kind, id: item.id, title, unlockPrice };
+  return offerPrice === null
+    ? { kind: item.kind, id: item.id, title, unlockPrice }
+    : { kind: item.kind, id: item.id, title, unlockPrice: offerPrice, regularPrice: unlockPrice };
 }
 
 function statusOf(item: ShelfItem): AlbumStatus {

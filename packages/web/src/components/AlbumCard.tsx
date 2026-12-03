@@ -1,6 +1,7 @@
 import type { AlbumSummary } from "@sticker-collector/shared";
 import { Link } from "react-router";
 import { imageSrc } from "../lib/imageUpload";
+import { OfferBadge, UnlockPrice } from "./OfferTag";
 import { Badge, Button, ImageTile, OptionsMenu, ProgressBar } from "./ui";
 import { cx } from "./ui/cx";
 
@@ -12,6 +13,14 @@ export interface AlbumCardProps {
    * rather than an options button whose only option is missing.
    */
   onDelete?: () => void;
+  /** This week's half price, or null/absent when it is not on offer. */
+  offerPrice?: number | null;
+  /**
+   * Overrides the server's affordability cue. The server judged it against the
+   * full price; an album on offer can be affordable at half when it is not at
+   * full, and the shelf is the one that knows the offer.
+   */
+  affordable?: boolean;
 }
 
 /**
@@ -26,8 +35,16 @@ export interface AlbumCardProps {
  * (`prd/04-albums.md` §6): **Unlock ‹price›** while locked, the progress bar
  * once it is open.
  */
-export function AlbumCard({ album, onUnlock, onDelete }: AlbumCardProps) {
+export function AlbumCard({
+  album,
+  onUnlock,
+  onDelete,
+  offerPrice = null,
+  affordable: affordableOverride,
+}: AlbumCardProps) {
   const locked = album.status === "locked";
+  const affordable = affordableOverride ?? album.affordable;
+  const onOffer = locked && offerPrice !== null;
 
   return (
     // `relative` so the ⋯ can be positioned over the cover. It has to be a
@@ -63,10 +80,13 @@ export function AlbumCard({ album, onUnlock, onDelete }: AlbumCardProps) {
             the colour. The tone is set to the card's own accent to match how
             the puzzle card declares its badge, and for the day the variant
             starts honouring it. */}
-        <span className="absolute top-2 left-2">
+        <span className="absolute top-2 left-2 flex flex-col items-start gap-1">
           <Badge tone="cyan" variant="overlay" size="sm">
             Album
           </Badge>
+          {/* Under the kind, not in a corner of its own: the right-hand
+              corner belongs to the ⋯ and the status badges. */}
+          {onOffer && <OfferBadge />}
         </span>
 
         {/* Moved to the right to make room, which is where a puzzle's status
@@ -114,14 +134,14 @@ export function AlbumCard({ album, onUnlock, onDelete }: AlbumCardProps) {
         <Button
           block
           size="sm"
-          tone={album.affordable ? "coin" : "neutral"}
-          variant={album.affordable ? "solid" : "outline"}
+          tone={affordable ? "coin" : "neutral"}
+          variant={affordable ? "solid" : "outline"}
           onClick={onUnlock}
           // The affordability cue: an album the balance could open right now is
           // marked, so "what can I afford" needs no arithmetic (§Enhancements).
-          className={cx(album.affordable && "shadow-coin")}
+          className={cx(affordable && "shadow-coin")}
         >
-          Unlock {album.unlockPrice}
+          <UnlockPrice price={album.unlockPrice} offerPrice={onOffer ? offerPrice : null} />
         </Button>
       ) : (
         <ProgressBar

@@ -311,6 +311,13 @@ describe("what an unlock is about", () => {
     const item = { kind: "puzzle", id: "p9", puzzle: puzzle({ id: "p9" }) } as const;
     expect(unlockTarget(item).id).toBe("p9");
   });
+
+  it("charges the offer price on offer, and keeps the sealed one beside it", () => {
+    expect(unlockTarget({ kind: "album", id: "a1", album: album() }, 250)).toMatchObject({
+      unlockPrice: 250,
+      regularPrice: 500,
+    });
+  });
 });
 
 describe("searching the shelf", () => {

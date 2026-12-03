@@ -11,6 +11,7 @@ import type {
   PuzzleDetail,
   Task,
   Wallet,
+  WeeklyOffers,
   WeekReport,
 } from "@sticker-collector/shared";
 import { useQuery } from "@tanstack/react-query";
@@ -34,6 +35,7 @@ export const keys = {
   albums: (query: AlbumQuery) => ["albums", query.status ?? "all", query.sort] as const,
   album: (id: string) => ["albums", "detail", id] as const,
   puzzlesAll: ["puzzles"] as const,
+  offers: ["offers"] as const,
   puzzle: (id: string) => ["puzzles", "detail", id] as const,
   momentum: ["reports", "momentum"] as const,
   day: (date: LocalDate) => ["reports", "day", date] as const,
@@ -66,6 +68,14 @@ export function useTasks() {
 
 export function useEpics() {
   return useQuery({ queryKey: keys.epics, queryFn: () => api<Epic[]>("/api/epics") });
+}
+
+/**
+ * This week's half-price unlocks. Reading it is what deals the week's draw, so
+ * the shelf asks for it every time it shows prices.
+ */
+export function useOffers() {
+  return useQuery({ queryKey: keys.offers, queryFn: () => api<WeeklyOffers>("/api/offers") });
 }
 
 export function useWallet() {
