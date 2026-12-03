@@ -711,6 +711,35 @@ describe("the weekly offer", () => {
     expect(dialog().getByRole("button", { name: "Spend 100" })).toBeEnabled();
   });
 
+  it("corrects an open dialog to the offer price once the offer arrives", async () => {
+    // The race: a card shows its full price until `/api/offers` answers. A
+    // dialog opened in that window must not freeze the full price — the server
+    // would refuse it as a changed price.
+    onOffer("album", "alb1", 200);
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const respond = fetchMock.getMockImplementation() as (
+      url: string,
+      init?: RequestInit,
+    ) => Promise<Response>;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url.startsWith("/api/offers")) await gate;
+      return respond(url, init);
+    });
+    const user = await open();
+
+    await user.click(screen.getByRole("button", { name: "Unlock 200" }));
+    expect(dialog().getByRole("button", { name: "Spend 200" })).toBeInTheDocument();
+
+    release();
+
+    await waitFor(() =>
+      expect(dialog().getByRole("button", { name: "Spend 100" })).toBeInTheDocument(),
+    );
+  });
+
   it("puts a puzzle on offer the same way", async () => {
     puzzles = [puzzle({ id: "p1", unlockedAt: null, unlockPrice: 90 })];
     onOffer("puzzle", "p1", 90);

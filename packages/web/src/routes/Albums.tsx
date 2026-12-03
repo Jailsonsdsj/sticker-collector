@@ -21,6 +21,7 @@ import {
   matching,
   ofKind,
   type ShelfFilter,
+  type ShelfItem,
   type ShelfKind,
   serverStatus,
   shelf,
@@ -114,7 +115,13 @@ export function paginate<T>(rows: T[], page: number, perPage = ALBUMS_PER_PAGE) 
 
 export function Albums() {
   const [creating, setCreating] = useState(false);
-  const [unlocking, setUnlocking] = useState<UnlockTarget | null>(null);
+  /**
+   * WHAT is being unlocked — not at what price. The price is derived from the
+   * current offer on every render, so a dialog opened while `/api/offers` was
+   * still loading corrects itself to the offer price instead of freezing the
+   * full one (which the server would then refuse as a changed price).
+   */
+  const [unlocking, setUnlocking] = useState<ShelfItem | null>(null);
   /** What the ⋯ on a card is about to delete, and nothing until one is chosen. */
   const [deleting, setDeleting] = useState<ShelfDeleteTarget | null>(null);
   /** The puzzle whose edit form is open. Albums have none — theirs is sealed. */
@@ -174,6 +181,9 @@ export function Albums() {
   const noneOfKind = kind !== "both" && shown.length === 0 && onTab.length > 0;
 
   const { pages, current, visible } = paginate(items, page);
+  const confirming: UnlockTarget | null = unlocking
+    ? unlockTarget(unlocking, offerFor(unlocking.kind, unlocking.id))
+    : null;
 
   return (
     <>
@@ -296,7 +306,7 @@ export function Albums() {
                   // The server's cue was judged at full price; on offer, the
                   // half price is what the balance has to cover.
                   affordable={offer === null ? item.album.affordable : offer <= balance}
-                  onUnlock={() => setUnlocking(unlockTarget(item, offer))}
+                  onUnlock={() => setUnlocking(item)}
                   onDelete={() =>
                     setDeleting({
                       kind: "album",
@@ -316,7 +326,7 @@ export function Albums() {
                   // holds — one number, two ways of reaching it.
                   affordable={(offer ?? item.puzzle.unlockPrice) <= balance}
                   offerPrice={offer}
-                  onUnlock={() => setUnlocking(unlockTarget(item, offer))}
+                  onUnlock={() => setUnlocking(item)}
                   onDelete={() =>
                     setDeleting({
                       kind: "puzzle",
@@ -377,13 +387,13 @@ export function Albums() {
       />
 
       <UnlockDialog
-        item={unlocking}
+        item={confirming}
         balance={balance}
         pending={unlockAlbum.isPending || unlockPuzzle.isPending}
         onClose={() => setUnlocking(null)}
         onConfirm={async () => {
-          if (!unlocking) return;
-          const { kind, id, unlockPrice } = unlocking;
+          if (!confirming) return;
+          const { kind, id, unlockPrice } = confirming;
           await (kind === "album" ? unlockAlbum : unlockPuzzle).mutateAsync({
             id,
             price: unlockPrice,
