@@ -8,6 +8,7 @@ import { CollectionPanel } from "../components/reports/CollectionPanel";
 import { EffortPanel } from "../components/reports/EffortPanel";
 import { RateCards } from "../components/reports/RateCards";
 import { StreakList } from "../components/reports/StreakList";
+import { VocabularyPanel } from "../components/reports/VocabularyPanel";
 import { WeekdayBars } from "../components/reports/WeekdayBars";
 import { WeekReportSheet } from "../components/reports/WeekReportSheet";
 import { EmptyState, ErrorState, Skeleton } from "../components/ui";
@@ -181,6 +182,10 @@ export function Reports() {
           albumsCompleted={work.albumsCompleted}
           shelf={work.shelf}
         />
+      </Section>
+
+      <Section title="Vocabulary">
+        <VocabularyPanel />
       </Section>
     </>
   );

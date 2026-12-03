@@ -5,6 +5,7 @@ import { ErrorLogPanel } from "../components/ErrorLogPanel";
 import { AppHeader } from "../components/layout";
 import { SoundPicker } from "../components/SoundPicker";
 import { TimeZonePanel } from "../components/TimeZonePanel";
+import { WordBankPanel } from "../components/WordBankPanel";
 
 /**
  * Settings.
@@ -24,6 +25,7 @@ export function Settings() {
       <AppIconPicker />
       <SoundPicker />
       <CarouselOrderPicker />
+      <WordBankPanel />
       <BackupPanel />
       <ErrorLogPanel />
     </>

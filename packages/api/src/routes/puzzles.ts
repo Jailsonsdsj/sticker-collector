@@ -1,14 +1,11 @@
-import {
-  createPuzzleSchema,
-  gridFor,
-  type Puzzle,
-  updatePuzzleSchema,
-} from "@sticker-collector/shared";
+import { createPuzzleSchema, type Puzzle, updatePuzzleSchema } from "@sticker-collector/shared";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { db } from "../db/client";
 import { puzzle, puzzlePiece } from "../db/schema";
+import { createPuzzle } from "../lib/puzzleCreate";
 import { toVocabulary, vocabularyColumns } from "../lib/vocabulary";
+import { releaseWordStatement } from "../lib/vocabularyBank";
 import { idempotency } from "../middleware/idempotency";
 import { requireAuth } from "../middleware/require-auth";
 
@@ -75,37 +72,12 @@ puzzleRoutes.post("/", idempotency, async (c) => {
     return c.json({ error: "bad request", issues: parsed.error.issues }, 400);
   }
 
-  const input = parsed.data;
-  // The grid follows the picture: 48 pieces of a wide photo cut 6×8, not 8×6.
-  const grid = gridFor(input.pieces, { width: input.imageWidth, height: input.imageHeight });
-  const now = new Date().toISOString();
-
-  const row: typeof puzzle.$inferInsert = {
-    id: crypto.randomUUID(),
-    userId: c.get("userId"),
-    title: input.title,
-    description: input.description ?? null,
-    imageKey: input.imageKey,
-    imageWidth: input.imageWidth,
-    imageHeight: input.imageHeight,
-    unlockPrice: input.unlockPrice,
-    piecePrice: input.piecePrice,
-    randomPrice: input.randomPrice ?? 0,
-    rows: grid.rows,
-    cols: grid.cols,
-    hideLocked: input.hideLocked ? 1 : 0,
-    ...vocabularyColumns(input.vocabulary),
-    unlockedAt: null,
-    completedAt: null,
-    sealedAt: now,
-    createdAt: now,
-    deletedAt: null,
-  };
-
-  const created = await db(c.env).insert(puzzle).values(row).returning().get();
+  // With its word: claimed from the bank, or typed when the bank is empty.
+  const outcome = await createPuzzle(db(c.env), c.env.DB, c.get("userId"), parsed.data);
+  if (!outcome.ok) return c.json(outcome.body, outcome.status);
   // Nothing is written to `puzzle_piece`: absence of a row IS locked, so a new
   // puzzle owns nothing and the board derives every piece from the grid.
-  return c.json(toPuzzle(created, 0), 201);
+  return c.json(toPuzzle(outcome.row, 0), 201);
 });
 
 /**
@@ -245,5 +217,7 @@ puzzleRoutes.delete("/:id", idempotency, async (c) => {
     .returning({ id: puzzle.id });
 
   if (deleted.length === 0) return c.json({ error: "puzzle not found" }, 404);
+  // Its word goes back to the bank: a deleted picture is not using it.
+  await releaseWordStatement(c.env.DB, c.req.param("id")).run();
   return c.json({ deleted: deleted.length });
 });

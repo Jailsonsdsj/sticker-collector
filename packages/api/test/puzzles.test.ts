@@ -34,6 +34,9 @@ function body(over: Partial<CreatePuzzleInput> = {}): CreatePuzzleInput {
     piecePrice: 25,
     randomPrice: 40,
     pieces: 48,
+    // Every new puzzle needs a word; the bank is empty in these tests, so it is
+    // typed by hand. The word-bank tests live in vocabulary.test.ts.
+    vocabulary: { word: "tide" },
     ...over,
   };
 }
@@ -733,11 +736,13 @@ describe("a puzzle's vocabulary", () => {
     expect((await readBack(made.id)).vocabulary).toEqual(harbour);
   });
 
-  it("is empty, not missing, on a puzzle made without one", async () => {
-    // Every puzzle belongs in the carousel, with or without a word.
+  it("is empty, not missing, on a puzzle made before words were required", async () => {
+    // Every puzzle belongs in the carousel, with or without a word — and the
+    // ones made before the rule have none.
     const made = await create();
+    await env.DB.prepare("UPDATE puzzle SET vocab_word = NULL WHERE id = ?").bind(made.id).run();
 
-    expect(made.vocabulary).toEqual({
+    expect((await readBack(made.id)).vocabulary).toEqual({
       language: "en",
       word: null,
       meaning: null,

@@ -488,6 +488,40 @@ export const motivationalPhrase = sqliteTable(
 );
 
 /**
+ * The word bank: vocabulary waiting for a picture, and the words already given
+ * to one.
+ *
+ * `puzzle_id` NULL is **available**; set, the word is **linked** to that puzzle
+ * and will not be handed out again. The puzzle keeps its own copy of the entry
+ * (its `vocab_*` columns) — this row is the inventory, so editing a puzzle's
+ * word later changes the puzzle, not the bank.
+ *
+ * Plain mutable rows: a word is material, not history. Deleting a puzzle
+ * returns its word (puzzle_id back to NULL); nothing here is append-only.
+ */
+export const vocabularyWord = sqliteTable(
+  "vocabulary_word",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id),
+    language: text("language").notNull(),
+    word: text("word").notNull(),
+    meaning: text("meaning"),
+    example: text("example"),
+    synonym: text("synonym"),
+    translation: text("translation"),
+    puzzleId: text("puzzle_id").references(() => puzzle.id),
+    createdAt: text("created_at").notNull(),
+  },
+  (table) => [
+    // "The oldest available word" is the hot query: one index answers it.
+    index("vocabulary_word_free_idx").on(table.userId, table.puzzleId, table.createdAt),
+  ],
+);
+
+/**
  * The week's half-price draw: which locked albums and puzzles are on offer.
  *
  * Stored, not derived, so the draw holds still for the whole week. A hash of

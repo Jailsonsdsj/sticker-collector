@@ -1,3 +1,4 @@
+import type { AvailableWord } from "@sticker-collector/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -66,6 +67,18 @@ const key = (c: string) => `img/${c.repeat(64)}.jpg`;
 
 let fetchMock: ReturnType<typeof vi.fn>;
 let queryClient: QueryClient;
+/** What `GET /api/vocabulary/available` answers: the bank's free words. */
+let bank: AvailableWord[];
+
+const bankWord = (id: string, word: string): AvailableWord => ({
+  id,
+  language: "en",
+  word,
+  meaning: null,
+  example: null,
+  synonym: null,
+  translation: null,
+});
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -91,8 +104,11 @@ beforeEach(() => {
   queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
-  fetchMock = vi.fn().mockImplementation(async (_url: string, init?: RequestInit) => {
+  // Plenty of free words by default: most of this file is not about the bank.
+  bank = [bankWord("w1", "harbour"), bankWord("w2", "tide"), bankWord("w3", "reef")];
+  fetchMock = vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
     if ((init?.method ?? "GET") === "POST") return json({ id: "p1" }, 201);
+    if (url.startsWith("/api/vocabulary/available")) return json(bank);
     return json({});
   });
   vi.stubGlobal("fetch", fetchMock);
@@ -119,7 +135,7 @@ describe("before it can be made", () => {
     const user = userEvent.setup();
     open();
 
-    expect(screen.getByRole("alert")).toHaveTextContent(/title is required/i);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/title is required/i);
     await user.type(screen.getByLabelText(/title/i), "The harbour");
     expect(screen.getByRole("alert")).toHaveTextContent(/picture/i);
   });
@@ -360,11 +376,12 @@ describe("making several at once", () => {
 });
 
 describe("the vocabulary", () => {
-  it("sends the word typed for a single puzzle", async () => {
+  it("sends the word typed for a single puzzle, when the bank has none", async () => {
+    bank = [];
     const user = userEvent.setup();
     open();
     await user.click(screen.getByRole("button", { name: "Choose pictures" }));
-    await user.type(screen.getByLabelText(/^word/i), "dusk");
+    await user.type(await screen.findByLabelText(/^word/i), "dusk");
     await user.type(screen.getByLabelText(/translation/i), "crepúsculo");
 
     await user.click(seal());
@@ -373,7 +390,10 @@ describe("the vocabulary", () => {
     expect(posted().vocabulary).toMatchObject({ word: "dusk", translation: "crepúsculo" });
   });
 
-  it("gives each picture of a batch its own, folded until asked for", async () => {
+  it("gives each picture the bank's next word, and asks for one past the end of it", async () => {
+    // One free word, two pictures: the first is given it, the second must
+    // have one typed — every new puzzle carries a word.
+    bank = [bankWord("w1", "harbour")];
     files = [
       { key: key("a"), name: "Harbour.jpg" },
       { key: key("b"), name: "Lagoa.png" },
@@ -383,13 +403,50 @@ describe("the vocabulary", () => {
     await user.click(screen.getByRole("button", { name: "Choose pictures" }));
     await user.click(await screen.findByRole("button", { name: "Next picture" }));
 
-    // Folded: two pictures' worth of five boxes each is a form with no end.
-    expect(screen.queryByLabelText(/^word/i)).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Vocabulary for Lagoa" }));
+    // The first row's word is folded behind its name; the second is open, warned.
+    expect(await screen.findByRole("button", { name: "Vocabulary for Harbour" })).toHaveTextContent(
+      "Word: harbour",
+    );
+    expect(screen.getByText(/No free words in your bank/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Create 2 puzzles" })).toBeDisabled();
+
     await user.type(screen.getByLabelText(/^word/i), "lagoon");
     await user.click(screen.getByRole("button", { name: "Create 2 puzzles" }));
 
     await waitFor(() => expect(allPosted()).toHaveLength(2));
-    expect(allPosted().map((p) => p.vocabulary.word)).toEqual([null, "lagoon"]);
+    expect(allPosted()[0]).toMatchObject({ vocabularyWordId: "w1" });
+    expect(allPosted()[0].vocabulary).toBeUndefined();
+    expect(allPosted()[1]).toMatchObject({ vocabulary: { word: "lagoon" } });
+  });
+});
+
+describe("the word every new puzzle carries", () => {
+  it("shows the bank's word and claims it on create", async () => {
+    const user = userEvent.setup();
+    open();
+    await user.type(screen.getByLabelText(/title/i), "The harbour");
+    await user.click(screen.getByRole("button", { name: "Choose pictures" }));
+
+    expect(await screen.findByText("From your word bank")).toBeInTheDocument();
+    await user.click(seal());
+
+    await waitFor(() => expect(posted()).toMatchObject({ vocabularyWordId: "w1" }));
+  });
+
+  it("warns when the bank is empty and will not create until a word is typed", async () => {
+    bank = [];
+    const user = userEvent.setup();
+    open();
+    await user.type(screen.getByLabelText(/title/i), "The harbour");
+    await user.click(screen.getByRole("button", { name: "Choose pictures" }));
+
+    expect(await screen.findByText(/No free words in your bank/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /import more in Settings/ })).toBeInTheDocument();
+    expect(seal()).toBeDisabled();
+
+    await user.type(screen.getByLabelText(/^word/i), "reef");
+    await user.click(seal());
+
+    await waitFor(() => expect(posted()).toMatchObject({ vocabulary: { word: "reef" } }));
   });
 });

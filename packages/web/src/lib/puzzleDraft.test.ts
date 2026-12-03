@@ -418,3 +418,42 @@ describe("the vocabulary a puzzle carries", () => {
     expect(isPristine(apply(initialDraft, { kind: "vocabulary", value: word("x") }))).toBe(false);
   });
 });
+
+describe("the word every new puzzle needs", () => {
+  const typed = { ...EMPTY_DRAFT_VOCABULARY, word: "reef" };
+  const second = { ...PICTURE, imageKey: `img/${"b".repeat(64)}.jpg`, title: "Two" };
+  const pair = (vocab = EMPTY_DRAFT_VOCABULARY) =>
+    ready({
+      pictures: [
+        { ...PICTURE, title: "One" },
+        { ...second, vocabulary: vocab },
+      ],
+    });
+
+  it("needs nothing typed while the bank has a word for it", () => {
+    expect(validate(ready(), 1)).toBeNull();
+  });
+
+  it("wants a typed word when the bank is empty", () => {
+    expect(validate(ready(), 0)).toMatch(/word bank is empty/i);
+    expect(validate(ready({ vocabulary: typed }), 0)).toBeNull();
+  });
+
+  it("wants a typed word only for the pictures past the end of the bank", () => {
+    expect(validate(pair(), 1)).toMatch(/ran out/i);
+    expect(validate(pair(typed), 1)).toBeNull();
+  });
+
+  it("claims the bank's words in picture order, then sends the typed ones", () => {
+    const payloads = toPayloads(pair(typed), [{ id: "w1" }]);
+
+    expect(payloads?.[0]).toMatchObject({ vocabularyWordId: "w1" });
+    expect(payloads?.[0]?.vocabulary).toBeUndefined();
+    expect(payloads?.[1]).toMatchObject({ vocabulary: { word: "reef" } });
+    expect(payloads?.[1]?.vocabularyWordId).toBeUndefined();
+  });
+
+  it("makes nothing when a picture past the bank has no word", () => {
+    expect(toPayloads(pair(), [{ id: "w1" }])).toBeNull();
+  });
+});
