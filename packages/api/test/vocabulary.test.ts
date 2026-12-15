@@ -2,6 +2,7 @@ import { env } from "cloudflare:test";
 import type {
   AvailableWord,
   CreatePuzzleInput,
+  FillWordsResult,
   ImportVocabularyResult,
   Puzzle,
   VocabularyInput,
@@ -154,7 +155,7 @@ describe("creating a puzzle from the bank", () => {
     const made = (await res.json()) as Puzzle;
     expect(made.vocabulary).toMatchObject({ word: "harbour", meaning: "A safe place for boats." });
     expect(await available()).toEqual([]);
-    expect(await stats()).toEqual({ available: 0, linked: 1 });
+    expect(await stats()).toEqual({ available: 0, linked: 1, wordless: 0 });
   });
 
   it("never gives the same word to two puzzles", async () => {
@@ -194,7 +195,7 @@ describe("creating a puzzle by hand", () => {
     const res = await call("POST", "/api/puzzles", puzzleBody({ vocabulary: { word: "reef" } }));
 
     expect(res.status).toBe(201);
-    expect(await stats()).toEqual({ available: 0, linked: 1 });
+    expect(await stats()).toEqual({ available: 0, linked: 1, wordless: 0 });
   });
 
   it("refuses a typed word while the bank still has one free", async () => {
@@ -218,7 +219,143 @@ describe("deleting a puzzle", () => {
     await call("DELETE", `/api/puzzles/${made.id}`);
 
     expect((await available()).map((w) => w.word)).toEqual(["harbour"]);
-    expect(await stats()).toEqual({ available: 1, linked: 0 });
+    expect(await stats()).toEqual({ available: 1, linked: 0, wordless: 0 });
+  });
+});
+
+/**
+ * A puzzle the way one made before the bank existed looks: no word, nothing
+ * linked. The API no longer makes these, so it is made with a typed word (the
+ * bank must be empty at that moment) and then stripped. `createdAt` is set so
+ * "oldest first" has something unambiguous to order.
+ */
+async function wordlessPuzzle(createdAt: string): Promise<string> {
+  const res = await call("POST", "/api/puzzles", puzzleBody({ vocabulary: { word: "tmp" } }));
+  expect(res.status).toBe(201);
+  const { id } = (await res.json()) as Puzzle;
+  await env.DB.batch([
+    env.DB.prepare(
+      `UPDATE puzzle SET vocab_word = NULL, vocab_meaning = NULL, vocab_example = NULL,
+         vocab_synonym = NULL, vocab_translation = NULL, created_at = ? WHERE id = ?`,
+    ).bind(createdAt, id),
+    env.DB.prepare("DELETE FROM vocabulary_word WHERE puzzle_id = ?").bind(id),
+  ]);
+  return id;
+}
+
+async function wordOf(puzzleId: string) {
+  return env.DB.prepare(
+    "SELECT vocab_language AS language, vocab_word AS word, vocab_meaning AS meaning, vocab_translation AS translation FROM puzzle WHERE id = ?",
+  )
+    .bind(puzzleId)
+    .first<{
+      language: string;
+      word: string | null;
+      meaning: string | null;
+      translation: string | null;
+    }>();
+}
+
+async function linkedTo(puzzleId: string): Promise<string[]> {
+  const { results } = await env.DB.prepare("SELECT word FROM vocabulary_word WHERE puzzle_id = ?")
+    .bind(puzzleId)
+    .all<{ word: string }>();
+  return results.map((row) => row.word);
+}
+
+async function fill() {
+  const res = await call("POST", "/api/vocabulary/fill");
+  expect(res.status).toBe(200);
+  return (await res.json()) as FillWordsResult;
+}
+
+describe("filling puzzles that have no word", () => {
+  it("gives the oldest free words to the oldest puzzles, one each", async () => {
+    const second = await wordlessPuzzle("2026-02-01T00:00:00Z");
+    const first = await wordlessPuzzle("2026-01-01T00:00:00Z");
+    await importWords([
+      { word: "harbour", meaning: "A safe place for boats.", translation: "porto" },
+      { word: "reef" },
+      { word: "tide" },
+    ]);
+    expect(await stats()).toEqual({ available: 3, linked: 0, wordless: 2 });
+
+    expect(await fill()).toEqual({ filled: 2, remaining: 0 });
+
+    expect(await wordOf(first)).toEqual({
+      language: "en",
+      word: "harbour",
+      meaning: "A safe place for boats.",
+      translation: "porto",
+    });
+    expect(await linkedTo(first)).toEqual(["harbour"]);
+    expect((await wordOf(second))?.word).toBe("reef");
+    expect(await linkedTo(second)).toEqual(["reef"]);
+    expect((await available()).map((w) => w.word)).toEqual(["tide"]);
+    expect(await stats()).toEqual({ available: 1, linked: 2, wordless: 0 });
+  });
+
+  it("stops when the bank runs out and says how many are left", async () => {
+    const oldest = await wordlessPuzzle("2026-01-01T00:00:00Z");
+    await wordlessPuzzle("2026-02-01T00:00:00Z");
+    await wordlessPuzzle("2026-03-01T00:00:00Z");
+    await importWords([{ word: "harbour" }]);
+
+    expect(await fill()).toEqual({ filled: 1, remaining: 2 });
+    expect((await wordOf(oldest))?.word).toBe("harbour");
+    expect(await stats()).toEqual({ available: 0, linked: 1, wordless: 2 });
+  });
+
+  it("leaves a puzzle alone that has a word, or anything else written", async () => {
+    const typed = await wordlessPuzzle("2026-01-01T00:00:00Z");
+    await call("PATCH", `/api/puzzles/${typed}`, { vocabulary: { word: "mine" } });
+    const meaningOnly = await wordlessPuzzle("2026-02-01T00:00:00Z");
+    await call("PATCH", `/api/puzzles/${meaningOnly}`, { vocabulary: { meaning: "kept" } });
+    await importWords([{ word: "harbour" }]);
+
+    expect(await fill()).toEqual({ filled: 0, remaining: 0 });
+    expect((await wordOf(typed))?.word).toBe("mine");
+    expect(await wordOf(meaningOnly)).toMatchObject({ word: null, meaning: "kept" });
+    expect((await available()).map((w) => w.word)).toEqual(["harbour"]);
+  });
+
+  it("never fills a deleted puzzle", async () => {
+    const gone = await wordlessPuzzle("2026-01-01T00:00:00Z");
+    await call("DELETE", `/api/puzzles/${gone}`);
+    await importWords([{ word: "harbour" }]);
+
+    expect(await fill()).toEqual({ filled: 0, remaining: 0 });
+    expect(await linkedTo(gone)).toEqual([]);
+  });
+
+  it("releases a word cleared in the Edit sheet, so the puzzle ends with one", async () => {
+    // Made from the bank, then its word cleared by hand: the bank row still
+    // points at a puzzle that shows nothing.
+    await importWords([{ word: "harbour" }]);
+    const [word] = await available();
+    const made = (await (
+      await call("POST", "/api/puzzles", puzzleBody({ vocabularyWordId: word?.id }))
+    ).json()) as Puzzle;
+    await call("PATCH", `/api/puzzles/${made.id}`, { vocabulary: {} });
+    expect(await stats()).toMatchObject({ linked: 1, wordless: 1 });
+
+    expect(await fill()).toEqual({ filled: 1, remaining: 0 });
+    expect(await linkedTo(made.id)).toEqual(["harbour"]);
+    expect((await wordOf(made.id))?.word).toBe("harbour");
+  });
+
+  it("never touches another user's puzzles or words", async () => {
+    const theirs = await wordlessPuzzle("2026-01-01T00:00:00Z");
+    await makeUser();
+    await importWords([{ word: "harbour" }]);
+
+    expect(await fill()).toEqual({ filled: 0, remaining: 0 });
+    expect(await linkedTo(theirs)).toEqual([]);
+    expect((await available()).map((w) => w.word)).toEqual(["harbour"]);
+  });
+
+  it("is not an error when there is nothing to fill", async () => {
+    expect(await fill()).toEqual({ filled: 0, remaining: 0 });
   });
 });
 

@@ -1,4 +1,10 @@
-import { type AvailableWord, type Vocabulary, wordKey } from "@sticker-collector/shared";
+import {
+  type AvailableWord,
+  type FillWordsResult,
+  type Vocabulary,
+  type VocabularyStats,
+  wordKey,
+} from "@sticker-collector/shared";
 import { and, asc, eq, isNull } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { vocabularyWord } from "../db/schema";
@@ -38,23 +44,111 @@ export async function availableWords(
   }));
 }
 
-/** How many words wait in the bank, and how many are given to a live puzzle. */
-export async function bankStats(
-  d1: D1Database,
-  userId: string,
-): Promise<{ available: number; linked: number }> {
+/**
+ * A live puzzle with **no entry at all** — the ones made before every puzzle
+ * had to carry a word. A puzzle with a meaning typed but no word is not one:
+ * filling it would overwrite what was written.
+ *
+ * `COALESCE(trim(...))` rather than `IS NULL` because rows written before the
+ * schema turned empty boxes into null may hold `''`.
+ */
+const wordlessPuzzle = (p: string) => `${p}.user_id = ?1 AND ${p}.deleted_at IS NULL
+  AND COALESCE(trim(${p}.vocab_word), '') = ''
+  AND COALESCE(trim(${p}.vocab_meaning), '') = ''
+  AND COALESCE(trim(${p}.vocab_example), '') = ''
+  AND COALESCE(trim(${p}.vocab_synonym), '') = ''
+  AND COALESCE(trim(${p}.vocab_translation), '') = ''`;
+
+/**
+ * How many words wait in the bank, how many are given to a live puzzle, and
+ * how many live puzzles have no word.
+ */
+export async function bankStats(d1: D1Database, userId: string): Promise<VocabularyStats> {
   const row = await d1
     .prepare(
       `SELECT
          COALESCE(SUM(CASE WHEN w.puzzle_id IS NULL THEN 1 ELSE 0 END), 0) AS available,
-         COALESCE(SUM(CASE WHEN w.puzzle_id IS NOT NULL AND p.deleted_at IS NULL THEN 1 ELSE 0 END), 0) AS linked
+         COALESCE(SUM(CASE WHEN w.puzzle_id IS NOT NULL AND p.deleted_at IS NULL THEN 1 ELSE 0 END), 0) AS linked,
+         (SELECT COUNT(*) FROM puzzle q WHERE ${wordlessPuzzle("q")}) AS wordless
        FROM vocabulary_word w
        LEFT JOIN puzzle p ON p.id = w.puzzle_id
-       WHERE w.user_id = ?`,
+       WHERE w.user_id = ?1`,
     )
     .bind(userId)
-    .first<{ available: number; linked: number }>();
-  return { available: row?.available ?? 0, linked: row?.linked ?? 0 };
+    .first<VocabularyStats>();
+  return {
+    available: row?.available ?? 0,
+    linked: row?.linked ?? 0,
+    wordless: row?.wordless ?? 0,
+  };
+}
+
+/**
+ * Gives a bank word to every puzzle that has none: the oldest puzzle takes
+ * the oldest free word, the next the next, until one side runs out.
+ *
+ * **One batch, so one transaction.** Pairing happens in SQL rather than in the
+ * Worker, which keeps it to four statements however many puzzles there are
+ * (the free tier allows 50 queries an invocation) and leaves nothing to race:
+ * a puzzle being created at the same moment claims its word either wholly
+ * before or wholly after this.
+ *
+ * 1. **Release** any word still linked to a wordless puzzle. That happens when
+ *    a word was cleared in the Edit sheet: the puzzle shows nothing, so the
+ *    word is not on it, and keeping it linked would let the puzzle end up with
+ *    two. It goes back to the bank in its old place, and may well come back
+ *    to the same puzzle.
+ * 2. **Claim** — pair wordless puzzles and free words by their positions, both
+ *    ordered (created_at, id), the order `availableWords` hands words out in.
+ * 3. **Copy** each claimed entry onto its puzzle — the puzzle keeps its own
+ *    copy, as a created one does. Its change count is the number filled.
+ * 4. **Count** what is still wordless, so the screen can say the bank ran out.
+ */
+export async function fillWordless(d1: D1Database, userId: string): Promise<FillWordsResult> {
+  const results = await d1.batch([
+    d1
+      .prepare(
+        `UPDATE vocabulary_word SET puzzle_id = NULL
+         WHERE user_id = ?1 AND puzzle_id IN (SELECT p.id FROM puzzle p WHERE ${wordlessPuzzle("p")})`,
+      )
+      .bind(userId),
+    d1
+      .prepare(
+        `WITH
+           puzzles AS (
+             SELECT p.id, ROW_NUMBER() OVER (ORDER BY p.created_at, p.id) AS n
+             FROM puzzle p WHERE ${wordlessPuzzle("p")}
+           ),
+           words AS (
+             SELECT w.id, ROW_NUMBER() OVER (ORDER BY w.created_at, w.id) AS n
+             FROM vocabulary_word w WHERE w.user_id = ?1 AND w.puzzle_id IS NULL
+           ),
+           pairs AS (
+             SELECT words.id AS word_id, puzzles.id AS puzzle_id
+             FROM words JOIN puzzles ON puzzles.n = words.n
+           )
+         UPDATE vocabulary_word
+         SET puzzle_id = (SELECT pairs.puzzle_id FROM pairs WHERE pairs.word_id = vocabulary_word.id)
+         WHERE id IN (SELECT word_id FROM pairs)`,
+      )
+      .bind(userId),
+    d1
+      .prepare(
+        `UPDATE puzzle
+         SET (vocab_language, vocab_word, vocab_meaning, vocab_example, vocab_synonym, vocab_translation) = (
+           SELECT w.language, w.word, w.meaning, w.example, w.synonym,
+             CASE WHEN w.language = 'pt' THEN NULL ELSE w.translation END
+           FROM vocabulary_word w WHERE w.puzzle_id = puzzle.id
+           ORDER BY w.created_at, w.id LIMIT 1
+         )
+         WHERE ${wordlessPuzzle("puzzle")}
+           AND EXISTS (SELECT 1 FROM vocabulary_word w WHERE w.puzzle_id = puzzle.id)`,
+      )
+      .bind(userId),
+    d1.prepare(`SELECT COUNT(*) AS n FROM puzzle p WHERE ${wordlessPuzzle("p")}`).bind(userId),
+  ]);
+  const remaining = (results[3]?.results?.[0] as { n: number } | undefined)?.n ?? 0;
+  return { filled: results[2]?.meta.changes ?? 0, remaining };
 }
 
 /**

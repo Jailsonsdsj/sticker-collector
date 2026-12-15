@@ -5,10 +5,11 @@ import {
   VOCABULARY_CSV_TEMPLATE,
 } from "@sticker-collector/shared";
 import { useRef, useState } from "react";
-import { useImportVocabulary } from "../lib/mutations";
+import { useFillWordless, useImportVocabulary } from "../lib/mutations";
 import { useVocabularyStats } from "../lib/queries";
 import { SettingsPanel } from "./SettingsPanel";
 import { Button } from "./ui";
+import { WordFill } from "./WordFill";
 
 /** Problems listed under the result. A file with 300 bad rows needs the first few, not all. */
 const SHOWN_PROBLEMS = 5;
@@ -30,6 +31,9 @@ const TEMPLATE_HREF = `data:text/csv;charset=utf-8,${encodeURIComponent(VOCABULA
 export function WordBankPanel() {
   const input = useRef<HTMLInputElement>(null);
   const importWords = useImportVocabulary();
+  // `?? 0` below: a stats payload from a Worker older than this field has no
+  // `wordless`, and the fill must stay hidden rather than read `undefined > 0`.
+  const fillWords = useFillWordless();
   const stats = useVocabularyStats();
   const [result, setResult] = useState<ImportVocabularyResult | null>(null);
   const [problems, setProblems] = useState<CsvProblem[]>([]);
@@ -112,6 +116,14 @@ export function WordBankPanel() {
           {failed}
         </p>
       )}
+      {stats.data && (
+        <WordFill
+          wordless={stats.data.wordless ?? 0}
+          available={stats.data.available}
+          onFill={() => fillWords.mutateAsync()}
+        />
+      )}
+
       {problems.length > 0 && (
         <div role="alert" className="mt-3 font-body text-sm text-coin">
           <p>

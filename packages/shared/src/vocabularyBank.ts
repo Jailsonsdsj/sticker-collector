@@ -200,5 +200,18 @@ export const vocabularyStatsSchema = z.object({
   available: z.int().min(0),
   /** Given to a puzzle that still exists. */
   linked: z.int().min(0),
+  /**
+   * Live puzzles with no word at all — made before every puzzle had to carry
+   * one. What *Give words to puzzles* would fill.
+   */
+  wordless: z.int().min(0),
 });
 export type VocabularyStats = z.infer<typeof vocabularyStatsSchema>;
+
+/** What one fill did: puzzles that got a word, and those still without one. */
+export const fillWordsResultSchema = z.object({
+  filled: z.int().min(0),
+  /** Still wordless because the bank ran out. */
+  remaining: z.int().min(0),
+});
+export type FillWordsResult = z.infer<typeof fillWordsResultSchema>;

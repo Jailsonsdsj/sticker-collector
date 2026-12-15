@@ -1,11 +1,12 @@
 import {
+  type FillWordsResult,
   type ImportVocabularyResult,
   importVocabularySchema,
   type VocabularyStats,
 } from "@sticker-collector/shared";
 import { Hono } from "hono";
 import { db } from "../db/client";
-import { availableWords, bankStats, importWords } from "../lib/vocabularyBank";
+import { availableWords, bankStats, fillWordless, importWords } from "../lib/vocabularyBank";
 import { idempotency } from "../middleware/idempotency";
 import { requireAuth } from "../middleware/require-auth";
 
@@ -45,6 +46,16 @@ vocabularyRoutes.get("/available", async (c) => {
   const requested = Number(c.req.query("limit") ?? "1");
   const limit = Number.isInteger(requested) ? Math.min(Math.max(requested, 1), MAX_PREVIEW) : 1;
   return c.json(await availableWords(db(c.env), c.get("userId"), limit));
+});
+
+/**
+ * POST /api/vocabulary/fill — give a bank word to every puzzle that has none,
+ * oldest puzzle first, until the bank runs out. Nothing to fill is not an
+ * error: it answers `{ filled: 0 }`.
+ */
+vocabularyRoutes.post("/fill", idempotency, async (c) => {
+  const body: FillWordsResult = await fillWordless(c.env.DB, c.get("userId"));
+  return c.json(body);
 });
 
 /** GET /api/vocabulary/stats — available vs linked, for the Stats tab. */
