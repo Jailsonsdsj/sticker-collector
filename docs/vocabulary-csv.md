@@ -60,6 +60,11 @@ lighthouse
 - Creating a puzzle **claims** the next free word and copies it onto the puzzle.
   Editing the puzzle's word later changes the puzzle only.
 - **Deleting a puzzle returns its word** to the bank as free.
+- **Puzzles made before the bank** have no word and never claim one on their
+  own. Settings › Word bank shows how many there are; **Give them words** hands
+  the oldest free words to the oldest of them, one each, until the bank runs
+  out. A puzzle with anything written in its entry — even only a meaning — is
+  left alone.
 - The **Stats** tab shows how many words are available and how many are on a
   puzzle.
 - The word bank is included in **backups**.

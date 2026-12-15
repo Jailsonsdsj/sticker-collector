@@ -6,6 +6,7 @@ import type {
   CreateTaskInput,
   DeleteEpic,
   Epic,
+  FillWordsResult,
   ImportVocabularyResult,
   PullResult,
   PurchaseResult,
@@ -492,6 +493,27 @@ export function useImportVocabulary() {
     },
     onSettled: () => {
       void client.invalidateQueries({ queryKey: keys.vocabularyAll });
+    },
+  });
+}
+
+/**
+ * Gives a bank word to every puzzle without one, oldest first.
+ *
+ * Invalidates the puzzles as well as the bank: the board, the shelf and the
+ * carousel all read the word from the puzzle, not from the bank.
+ */
+export function useFillWordless() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () =>
+      api<FillWordsResult>("/api/vocabulary/fill", {
+        method: "POST",
+        idempotencyKey: crypto.randomUUID(),
+      }),
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: keys.vocabularyAll });
+      void client.invalidateQueries({ queryKey: keys.puzzlesAll });
     },
   });
 }
