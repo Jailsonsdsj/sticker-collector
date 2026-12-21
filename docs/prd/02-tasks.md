@@ -77,13 +77,14 @@ Every task is either a **routine** or a **one-off**. The choice is made at creat
 
 Seven sections, in this order:
 
-0. **In progress** — anything with a `startedAt`. A routine contributes **only today's occurrence**: `startedAt` belongs to the task and a routine is one row per day, so listing every one of them put the same title on screen five times. Its other days keep their own meaning (tomorrow is still backlog, and a day already gone is the Week tab's), and a started routine that is not scheduled today shows nothing here — there would be no day to tick. A one-off is a single row, so it appears here whatever date it carries. Unlike a pin, this is an **instant and it does not expire**: a pin is a claim about *today* and is worthless tomorrow, while starting something is a claim about the task, and putting a half-finished job back in the general pile every morning is exactly what marking it started is for. It outranks every section but *Completed today*.
-1. **For today** — today's routine occurrences, plus any capture pinned to
-   today. **Only an undated one-off can be pinned**: a fresh completion is
+0. **In progress** — anything with a `startedAt`. A routine contributes **only today's occurrence**: `startedAt` belongs to the task and a routine is one row per day, so listing every one of them put the same title on screen five times. Its other days keep their own meaning (tomorrow is still backlog, and a day already gone is the Week tab's), and a started routine that is not scheduled today shows nothing here — there would be no day to tick. A one-off is a single row, so it appears here whatever date it carries. This is an **instant, and on a one-off it does not expire**: starting something is a claim about the task, and putting a half-finished job back in the general pile every morning is exactly what marking it started is for. It outranks every section but *Completed today*.
+1. **For today** — today's routine occurrences, plus any pinned capture. **Only an undated one-off can be pinned**: a fresh completion is
    validated against the schedule, and the undated one-off is its single
    exception, so pinning anything else would put a row in today's list that the
-   API then refuses to tick. The pin is a **date**, not a boolean, so it expires
-   by itself — pinned yesterday is not pinned today.
+   API then refuses to tick. The pin **does not expire**: a capture
+   not done today is still here tomorrow, until it is done, unpinned, started,
+   moved to another section or given a due date. `pinnedOn` stores the day it was
+   pinned, but any date counts.
 2. **Missed** — a one-off whose **due date has gone**. Judged on `dueAt`, never on a leftover occurrence: unticking leaves a pending row behind, and an *undated* capture has no deadline to have missed. Most overdue first — the one that slipped furthest is the one most likely to have been forgotten.
 3. **General** — every other one-off, dated or not. A due date still in the
    future does not move a one-off out of here; it is a thing you capture once
@@ -127,7 +128,7 @@ been forgotten.
 
 **An item appears in exactly one section**, decided by precedence: completed
 today wins over everything, then in progress, then for-today, then missed, then
-general, then the backlog. Without that rule a one-off pinned to today qualifies for two sections
+general, then the backlog. Without that rule a pinned one-off qualifies for two sections
 and renders twice.
 
 **One way in.** The screen has a search field and a **New task** button; the

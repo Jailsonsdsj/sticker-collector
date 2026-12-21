@@ -182,7 +182,8 @@ export function buildHome(
       // "missed" — a deadline it never had.
       if (task.dueAt && occurrence.scheduledOn < today) missed.push(item);
       // An unticked undated capture leaves a pending row behind; it keeps the
-      // section it was parked in.
+      // section it was put in.
+      else if (task.pinnedOn != null && !task.dueAt) forToday.push(item);
       else if (task.refining && !task.dueAt) refine.push(item);
       else general.push(item);
       seen.add(task.id);
@@ -217,7 +218,10 @@ export function buildHome(
 
     const item = { key: task.id, task, occurrence: null, scheduledOn: null, done: false };
     if (task.startedAt) inProgress.push(item);
-    else if (task.pinnedOn === today) forToday.push(item);
+    // Any pin counts, not only today's: a capture brought forward and not done
+    // is still waiting tomorrow, and sending it back to General every night
+    // hid exactly the work that had been singled out.
+    else if (task.pinnedOn != null) forToday.push(item);
     else if (task.refining) refine.push(item);
     else general.push(item);
   }

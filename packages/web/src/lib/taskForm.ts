@@ -96,7 +96,7 @@ export interface TaskFormState {
  * The home sections a task can be put in by hand, named as Home names them.
  *
  * Each is one stored field: General is none of them, Refine is `refining`, For
- * today is pinned to today, In progress is started. Missed, the routine backlog
+ * today is pinned, In progress is started. Missed, the routine backlog
  * and Completed are not choices — the calendar and the ticks decide those.
  *
  * Refine sits right under General: both are "not today", and General stays the
@@ -116,7 +116,7 @@ export const TASK_SECTION_LABEL: Record<TaskSection, string> = {
  *  over Refine, as on Home. */
 export function sectionOf(task: Pick<Task, "pinnedOn" | "startedAt" | "refining">): TaskSection {
   if (task.startedAt) return "inProgress";
-  if (task.pinnedOn === today()) return "today";
+  if (task.pinnedOn != null) return "today";
   return task.refining ? "refine" : "general";
 }
 
@@ -480,8 +480,6 @@ export function stateFromTask(task: Task): TaskFormState {
     // tracking. One that differs stays pinned — editing effort must not quietly
     // rewrite a number the user chose deliberately.
     rewardLocked: task.rewardCoins !== task.effortMinutes,
-    // Pinned yesterday is not pinned today — the date is the whole reason the
-    // flag is a date, so a stale pin reads as unpinned rather than as a choice.
     section: sectionOf(task),
     slots: Object.fromEntries(
       task.slots.map((slot) => [
@@ -566,6 +564,9 @@ export function toPatch(state: TaskFormState, original: Task): UpdateTask | null
   // Giving a Refine task a date takes it out of Refine: the section is only for
   // undated captures, and a stale flag would keep sorting it last in its epic.
   if (original.refining && state.dueDate) set("refining", false, original.refining);
+  // Same for a pin. It does not expire, so left behind it would put the task
+  // back in For today whenever the date was removed.
+  if (original.pinnedOn && state.dueDate) set("pinnedOn", null, original.pinnedOn);
 
   // The task's own type decides which schedule may be sent, not the form's.
   if (original.type === "routine") {

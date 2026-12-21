@@ -478,7 +478,7 @@ export function Tasks() {
                     // Unpinning only unpins — it is not a way to start
                     // something.
                     patch:
-                      task.pinnedOn === today
+                      task.pinnedOn != null
                         ? { pinnedOn: null }
                         : { pinnedOn: today, startedAt: null },
                   });
@@ -486,7 +486,7 @@ export function Tasks() {
                 }
               : undefined
           }
-          pinnedToday={(liveTask ?? viewing.item.task).pinnedOn === today}
+          pinnedToday={(liveTask ?? viewing.item.task).pinnedOn != null}
           started={startedToday(liveTask ?? viewing.item.task, today, timeZone)}
           // Offered only where it would actually move the row. *In progress*
           // takes a routine through TODAY's occurrence alone, so starting one
