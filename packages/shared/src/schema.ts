@@ -332,11 +332,11 @@ export const taskSchema = z.object({
   endsOn: localDateSchema.nullable(),
   dueAt: instantSchema.nullable(),
   /**
-   * The local day this task is pinned to, or null.
+   * The local day this task was pinned to For today, or null.
    *
-   * A date, not a boolean, so the pin expires on its own — "do this today" is a
-   * claim about today, and a boolean would still be true next week with no way
-   * to tell a deliberate pin from a forgotten one.
+   * **Any date means pinned.** The pin does not expire: an undone capture stays
+   * in For today until it is done, moved or unpinned. The date only records
+   * when it was brought forward.
    */
   pinnedOn: localDateSchema.nullable(),
   /**
@@ -357,8 +357,8 @@ export const taskSchema = z.object({
   /**
    * Parked in the Refine section: captured, but not ready to work on yet.
    *
-   * A boolean, not a date like `pinnedOn` — needing more thought is not a claim
-   * about a day, so it does not expire. Only an **undated one-off** carries it,
+   * A boolean: needing more thought is not a claim about a day, so it does not
+   * expire. Only an **undated one-off** carries it,
    * the same set the other hand-picked sections apply to. Started and pinned
    * outrank it on Home; stopping or unpinning sends the task back here.
    */

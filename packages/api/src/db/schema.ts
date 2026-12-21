@@ -132,10 +132,8 @@ export const task = sqliteTable(
     startsOn: text("starts_on"),
     endsOn: text("ends_on"),
     dueAt: text("due_at"),
-    // The local day this task was pinned to, or null. A DATE rather than a
-    // boolean so the pin expires by itself: pinned for today is a statement
-    // about today, and tomorrow it should stop being true without anyone
-    // having to remember to clear it.
+    // The local day this task was pinned to For today, or null. Any date means
+    // pinned: it does not expire, and the date only records when.
     pinnedOn: text("pinned_on"),
     /** ISO instant when work started, or null. Does not expire; see the shared
      *  read model for why it is not a date. */
@@ -215,8 +213,7 @@ export const routineSlot = sqliteTable(
  * already gives: a column that holds a list is a column no query can filter,
  * and ticking one step would rewrite the whole array.
  *
- * `done_on` is a **DATE, not a boolean** — the same choice `task.pinned_on`
- * makes. A routine is a new run every day, so a tick has to stop being true
+ * `done_on` is a **DATE, not a boolean**. A routine is a new run every day, so a tick has to stop being true
  * tomorrow without anything having to clear it; nothing in this app runs at
  * midnight, and the one feature that assumed otherwise was a reported bug.
  * A one-off has no next day, so for one of those any date means done.

@@ -16,8 +16,7 @@ export interface Subtask {
   /**
    * The local day it was ticked, or null.
    *
-   * **A date, not a boolean** — the same choice `task.pinned_on` makes, for the
-   * same reason. A routine is a new thing every day, so "done" has to be a
+   * **A date, not a boolean.** A routine is a new thing every day, so "done" has to be a
    * statement about a day and stop being true tomorrow without anything having
    * to clear it. Nothing runs at midnight in this app, and the one feature that
    * assumed something did (`startedAt`) is the bug this avoids by construction.

@@ -671,8 +671,8 @@ describe("toPatch — moving a one-off between sections", () => {
     expect(stateFromTask(oneOff()).section).toBe("general");
     expect(stateFromTask(oneOff({ pinnedOn: today() })).section).toBe("today");
     expect(stateFromTask(oneOff({ startedAt: "2026-10-01T09:00:00Z" })).section).toBe("inProgress");
-    // A pin from another day has expired.
-    expect(stateFromTask(oneOff({ pinnedOn: "2020-01-01" })).section).toBe("general");
+    // A pin does not expire.
+    expect(stateFromTask(oneOff({ pinnedOn: "2020-01-01" })).section).toBe("today");
     expect(stateFromTask(oneOff({ refining: true })).section).toBe("refine");
     // Pinned and started both outrank Refine, as on Home.
     expect(stateFromTask(oneOff({ refining: true, pinnedOn: today() })).section).toBe("today");
@@ -697,6 +697,16 @@ describe("toPatch — moving a one-off between sections", () => {
     const task = oneOff({ refining: true });
     const state = reduce(stateFromTask(task), { kind: "dueDate", value: "2026-12-01" });
     expect(toPatch(state, task)).toEqual(expect.objectContaining({ refining: false }));
+  });
+
+  it("unpins a task pinned on an earlier day when moved to General", () => {
+    expect(move(oneOff({ pinnedOn: "2020-01-01" }), "general")).toEqual({ pinnedOn: null });
+  });
+
+  it("unpins a For today task once it is given a date", () => {
+    const task = oneOff({ pinnedOn: "2020-01-01" });
+    const state = reduce(stateFromTask(task), { kind: "dueDate", value: "2026-12-01" });
+    expect(toPatch(state, task)).toEqual(expect.objectContaining({ pinnedOn: null }));
   });
 
   it("starts a General task moved to In progress", () => {

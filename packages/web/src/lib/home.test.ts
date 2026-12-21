@@ -232,15 +232,31 @@ describe("pinning to today", () => {
     expect(titles(home.general)).toEqual(["Buy milk"]);
   });
 
-  it("expires on its own — pinned yesterday is not pinned today", () => {
-    // The whole reason the flag is a date. A boolean would still be true, with
-    // no way to tell a deliberate pin from a forgotten one.
-    const stale = oneoff({ id: "q1", pinnedOn: addDays(TODAY, -1) });
+  it("does not expire — pinned on an earlier day is still For today", () => {
+    const yesterday = oneoff({ id: "q1", title: "Yesterday", pinnedOn: addDays(TODAY, -1) });
+    const longAgo = oneoff({ id: "q2", title: "Long ago", pinnedOn: addDays(TODAY, -60) });
 
-    const home = buildHome([], [stale], TODAY, UTC);
+    const home = buildHome([], [yesterday, longAgo], TODAY, UTC);
+
+    expect(titles(home.forToday)).toEqual(["Long ago", "Yesterday"]);
+    expect(home.general).toEqual([]);
+  });
+
+  it("stays in For today when unticking left a pending row behind", () => {
+    const pinned = oneoff({ id: "q1", pinnedOn: addDays(TODAY, -2), refining: true });
+    const home = buildHome([occ("q1", addDays(TODAY, -2), "pending")], [pinned], TODAY, UTC);
+
+    expect(home.forToday).toHaveLength(1);
+    expect(home.general).toEqual([]);
+    expect(home.refine).toEqual([]);
+  });
+
+  it("means nothing on a one-off with a due date", () => {
+    const dated = oneoff({ id: "q1", pinnedOn: TODAY, dueAt: `${addDays(TODAY, 3)}T12:00:00Z` });
+    const home = buildHome([occ("q1", addDays(TODAY, 3), "pending")], [dated], TODAY, UTC);
 
     expect(home.forToday).toEqual([]);
-    expect(titles(home.general)).toEqual(["Buy milk"]);
+    expect(home.general).toHaveLength(1);
   });
 
   it("does not resurrect a completed capture", () => {
